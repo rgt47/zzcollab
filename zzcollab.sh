@@ -1487,7 +1487,7 @@ warn_if_templates_outdated() {
     done
 
     if [[ -n "$outdated" ]]; then
-        printf '\033[1;33m⚠  Outdated templates: %s → v%s. Run: zzc doctor\033[0m\n' \
+        printf '\033[1;33m⚠  Outdated templates: %s → v%s. Run: zzc update --dry-run, then zzc update\033[0m\n' \
             "$outdated" "$cur" >&2
     fi
 }
@@ -1536,7 +1536,7 @@ check_and_prompt_outdated_templates() {
 
     # Non-interactive: skip prompt
     if [[ ! -t 0 ]] && [[ "${ZZCOLLAB_ACCEPT_DEFAULTS:-false}" != "true" ]]; then
-        log_info "Run 'zzc doctor' for details"
+        log_info "Run 'zzc update --dry-run' to preview, then 'zzc update' to regenerate"
         return 0
     fi
 

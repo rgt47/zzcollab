@@ -294,6 +294,11 @@ test_outdated_banner_respects_version_direction() {
         echo "FAIL: older-than-template stamps not flagged as outdated"
         teardown_test; return 1
     fi
+    # The fix is 'zzc update'; 'zzc doctor --fix' bumps only the stamp line.
+    if ! echo "$out" | grep "Outdated templates" | grep -q "Run: zzc update"; then
+        echo "FAIL: outdated banner does not point to 'zzc update'"
+        teardown_test; return 1
+    fi
 
     teardown_test
 }
