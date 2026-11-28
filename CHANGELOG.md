@@ -6,6 +6,21 @@ archived in `CHANGELOG-2.x.md`.
 
 ---
 
+## 0.4.2 (2026-11-28)
+
+### Fixed
+
+- **zzrenvcheck minimum raised to v0.11.2.** v0.11.1 failed
+  `make check-renv` on R Markdown and Quarto projects whose chunks
+  carry example code: it scanned chunks marked `eval: false`, read
+  `library()` calls written inside strings, and took version pins from
+  prose. v0.11.2 skips all three, in line with `renv::dependencies()`.
+  A test now checks that an installed 0.11.1 is upgraded.
+- **The outdated-template warning names the right command.** It said
+  `Run: zzc doctor`, whose `--fix` bumps only the stamp line. It now
+  says `zzc update --dry-run`, then `zzc update`, which regenerates
+  the Makefile, `.Rprofile`, and Dockerfile.
+
 ## 0.4.1 (2026-11-27)
 
 ### Fixed

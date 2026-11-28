@@ -16,7 +16,7 @@
 
 set -euo pipefail
 
-readonly VERSION="0.4.1"
+readonly VERSION="0.4.2"
 
 # Colors
 readonly RED='\033[0;31m'
