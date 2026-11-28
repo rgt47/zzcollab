@@ -11,13 +11,13 @@ Source:
 [`inst/CITATION`](https://github.com/rgt47/zzcollab/blob/main/inst/CITATION)
 
 Thomas R (2026). *zzcollab: Docker-Based Reproducible Research
-Collaboration Framework*. R package version 0.4.1,
+Collaboration Framework*. R package version 0.4.2,
 <https://github.com/rgt47/zzcollab>.
 
     @Manual{,
       title = {zzcollab: Docker-Based Reproducible Research Collaboration Framework},
       author = {Ronald G. Thomas},
       year = {2026},
-      note = {R package version 0.4.1},
+      note = {R package version 0.4.2},
       url = {https://github.com/rgt47/zzcollab},
     }

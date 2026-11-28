@@ -1,5 +1,10 @@
 # Changelog
 
+## zzcollab 0.4.2
+
+No R package changes; the CLI raises its zzrenvcheck minimum to v0.11.2
+and corrects its outdated-template warning (see `CHANGELOG.md`).
+
 ## zzcollab 0.4.1
 
 No R package changes; the CLI raises its zzrenvcheck minimum to v0.11.1
