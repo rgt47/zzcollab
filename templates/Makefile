@@ -48,8 +48,14 @@ RAW_DATA_DIR ?= analysis/data/raw_data
 # hosts use linux/arm64 (native; avoids QEMU emulation that breaks Haskell
 # binaries such as pandoc). Override with make PLATFORM=linux/amd64 when
 # cross-building for CI or comparing amd64-pinned results.
+# rocker/verse publishes no arm64 variant, so the builder always produces an
+# amd64 image for it (modules/docker.sh). Running that image with
+# --platform linux/arm64 makes Docker miss the local image and attempt a
+# registry pull, so a verse FROM line forces linux/amd64 here as well. The
+# '/verse' anchor excludes rocker/tidyverse.
 _HOST_ARCH     := $(shell uname -m)
-PLATFORM       ?= $(if $(filter arm64,$(_HOST_ARCH)),linux/arm64,linux/amd64)
+_AMD64_ONLY    := $(shell grep -m1 -E '^FROM[[:space:]]+[^[:space:]]*/verse([:@[:space:]]|$$)' Dockerfile 2>/dev/null)
+PLATFORM       ?= $(if $(_AMD64_ONLY),linux/amd64,$(if $(filter arm64,$(_HOST_ARCH)),linux/arm64,linux/amd64))
 # Container runtime: docker (default), podman (drop-in for `run`), or apptainer
 # (HPC; executes a SIF built from the project image, no --platform). The default
 # below is the configured zzcollab runtime; override per-invocation with
