@@ -1189,8 +1189,14 @@ COPY renv.lock renv.lock
 ARG RENV_LOCK_HASH=unknown
 # renv::init creates the platform-specific library directory structure that
 # renv::restore() requires to link packages from the cache.
+# renv itself is restored too, so the project library holds the renv version
+# renv.lock records. Excluding it (as an earlier build-time optimization did)
+# left the snapshot-current renv in the image and triggered a version-mismatch
+# warning at every session start. When the locked renv has no binary at the
+# PPM snapshot it builds from source; that cost is paid only when this layer
+# rebuilds, and renv::record() of a newer version avoids it.
 RUN echo "renv.lock hash: ${RENV_LOCK_HASH}" && \
-    R -e "renv::init(bare=TRUE, force=TRUE, restart=FALSE); renv::restore(exclude = 'renv')"
+    R -e "renv::init(bare=TRUE, force=TRUE, restart=FALSE); renv::restore()"
 IRENV
 )
     else

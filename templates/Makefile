@@ -44,6 +44,9 @@ RAW_DATA_DIR ?= analysis/data/raw_data
 # Container execution. The mount and work path follow the Dockerfile's
 # ARG USERNAME (default analyst), matching what the `r` target resolves at
 # runtime, so a customised container user is honoured rather than hardcoded.
+# Options for the interactive R started by 'make r'. --quiet suppresses the
+# startup banner; 'make r R_ARGS=' restores it.
+R_ARGS         ?= --quiet
 # Container runtime: docker (default), podman (drop-in for `run`), or apptainer
 # (HPC; executes a SIF built from the project image, no --platform). The default
 # below is the configured zzcollab runtime; override per-invocation with
@@ -292,7 +295,7 @@ r: ## Interactive R session (Docker/Podman, nix, apptainer; host R fallback if n
 		-e WEZTERM_EXECUTABLE="$${WEZTERM_EXECUTABLE:-}" \
 		-e ZZCOLLAB_AUTO_SNAPSHOT=$(ZZCOLLAB_AUTO_SNAPSHOT) \
 		-e ZZCOLLAB_AUTO_RESTORE=false \
-		$(PACKAGE_NAME) R || true; \
+		$(PACKAGE_NAME) R $(R_ARGS) || true; \
 	echo ""; \
 	echo "📋 Post-session validation..."; \
 	if [ ! -f DESCRIPTION ]; then \
@@ -318,9 +321,19 @@ r: ## Interactive R session (Docker/Podman, nix, apptainer; host R fallback if n
 			   || echo "⚠️  Package validation failed" ;; \
 		esac; \
 	fi
+	@# -q asks whether the test stamp is current without running anything; it
+	@# targets the stamp because the phony test-container always looks stale.
+	@# -s hides make's own chatter ('Nothing to be done', the docker command).
 	@if [ -f Dockerfile ] && $(CONTAINER_RUNTIME) image inspect $(PACKAGE_NAME) >/dev/null 2>&1; then \
-		$(MAKE) test-container; \
+		if $(MAKE) -s -q .make/tests-passed; then \
+			echo "✅ Tests unchanged since last pass (skipped)"; \
+		else \
+			$(MAKE) -s test-container; \
+		fi; \
 	fi
+	@# End on an empty line so an editor terminal leaves the cursor below
+	@# the last message rather than on top of it.
+	@echo ""
 
 # A bash shell in the same container as `make r`: run scripts with Rscript,
 # inspect files, or start R from the shell. SUBDIR (a path relative to the
