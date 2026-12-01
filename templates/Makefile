@@ -53,6 +53,9 @@ RAW_DATA_DIR ?= analysis/data/raw_data
 # --platform linux/arm64 makes Docker miss the local image and attempt a
 # registry pull, so a verse FROM line forces linux/amd64 here as well. The
 # '/verse' anchor excludes rocker/tidyverse.
+# Options for the interactive R started by 'make r'. --quiet suppresses the
+# startup banner; 'make r R_ARGS=' restores it.
+R_ARGS         ?= --quiet
 _HOST_ARCH     := $(shell uname -m)
 _AMD64_ONLY    := $(shell grep -m1 -E '^FROM[[:space:]]+[^[:space:]]*/verse([:@[:space:]]|$$)' Dockerfile 2>/dev/null)
 PLATFORM       ?= $(if $(_AMD64_ONLY),linux/amd64,$(if $(filter arm64,$(_HOST_ARCH)),linux/arm64,linux/amd64))
@@ -240,7 +243,7 @@ r: ## Interactive R session (Docker/Podman, nix, apptainer; host R fallback if n
 		-e WEZTERM_EXECUTABLE="$${WEZTERM_EXECUTABLE:-}" \
 		-e ZZCOLLAB_AUTO_SNAPSHOT=false \
 		-e ZZCOLLAB_AUTO_RESTORE=false \
-		$(PACKAGE_NAME) R || true; \
+		$(PACKAGE_NAME) R $(R_ARGS) || true; \
 	echo ""; \
 	echo "📋 Post-session validation..."; \
 	if [ -z "$(HOST_RSCRIPT)" ]; then \
@@ -263,9 +266,19 @@ r: ## Interactive R session (Docker/Podman, nix, apptainer; host R fallback if n
 			   || echo "⚠️  Package validation failed" ;; \
 		esac; \
 	fi
+	@# -q asks whether the test stamp is current without running anything; it
+	@# targets the stamp because the phony test-container always looks stale.
+	@# -s hides make's own chatter ('Nothing to be done', the docker command).
 	@if [ -f Dockerfile ] && $(CONTAINER_RUNTIME) image inspect $(PACKAGE_NAME) >/dev/null 2>&1; then \
-		$(MAKE) test-container; \
+		if $(MAKE) -s -q .make/tests-passed; then \
+			echo "✅ Tests unchanged since last pass (skipped)"; \
+		else \
+			$(MAKE) -s test-container; \
+		fi; \
 	fi
+	@# End on an empty line so an editor terminal leaves the cursor below
+	@# the last message rather than on top of it.
+	@echo ""
 
 # A bash shell in the same container as `make r`: run scripts with Rscript,
 # inspect files, or start R from the shell. SUBDIR (a path relative to the
