@@ -271,9 +271,17 @@ options(
 # ==========================================
 # Part 4: zzvim-R code-submission helper (baseline)
 # ==========================================
-# .Rprofile.local overrides this with the cursor-erase version. This fallback
-# ensures code submission works if .Rprofile.local is absent or fails to load.
-.zz <- function(f) { source(f, echo = TRUE); unlink(f) }
+# Same definition zzvim-R injects at R startup (s:zz_definition in
+# plugin/zzvim-R.vim); keep the two identical. The escape sequence moves the
+# cursor up and clears the echoed '.zz(...)' call, so only the sourced code
+# appears in the console. The on.exit() handler deletes the submitted file
+# even when the code errors; otherwise each failed submission is left
+# behind as a .zz.N.R file in the project root.
+.zz <- function(f) {
+  on.exit(unlink(f), add = TRUE)
+  if (isatty(stdout())) cat("\033[1A\033[2K\r", sep = "")
+  invisible(source(f, echo = TRUE))
+}
 
 # ==========================================
 # Part 5: Personal Customizations (always)
