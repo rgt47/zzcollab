@@ -576,7 +576,15 @@ install_knit_hook() {
 # Function: create_share_directory
 # Purpose: Create the staging directory that stamp-render.R deposits
 #          dated PDF copies into, with a .gitignore that tracks the
-#          PDFs and the manifest but ignores render litter.
+#          PDFs and the manifest but ignores render litter, and a
+#          .gitattributes that merges the manifest with the union
+#          driver.
+# NOTES:   MANIFEST.md is append-only and is written on every machine
+#          that renders, so two machines rendering between pulls
+#          always conflict on its last lines. merge=union keeps both
+#          sides' rows instead. Idempotent: a .gitignore from an
+#          older generation gains the !.gitattributes exception it
+#          needs for the attributes file to be tracked.
 # OUTPUT:  Echoes the directory path.
 create_share_directory() {
     local share
@@ -588,8 +596,20 @@ create_share_directory() {
 
     mkdir -p "$share"
     if [[ ! -f "$share/.gitignore" ]]; then
-        printf '*\n!.gitignore\n!MANIFEST.md\n!*.pdf\n' \
+        printf '*\n!.gitignore\n!.gitattributes\n!MANIFEST.md\n!*.pdf\n' \
             > "$share/.gitignore"
+    elif ! grep -qx '!.gitattributes' "$share/.gitignore"; then
+        [[ -n "$(tail -c 1 "$share/.gitignore")" ]] &&
+            printf '\n' >> "$share/.gitignore"
+        printf '!.gitattributes\n' >> "$share/.gitignore"
+    fi
+    if [[ ! -f "$share/.gitattributes" ]]; then
+        printf 'MANIFEST.md merge=union\n' > "$share/.gitattributes"
+    elif ! grep -q '^MANIFEST.md[[:space:]].*merge=union' \
+            "$share/.gitattributes"; then
+        [[ -n "$(tail -c 1 "$share/.gitattributes")" ]] &&
+            printf '\n' >> "$share/.gitattributes"
+        printf 'MANIFEST.md merge=union\n' >> "$share/.gitattributes"
     fi
     printf '%s\n' "$share"
 }
