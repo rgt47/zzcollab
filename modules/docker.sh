@@ -979,9 +979,14 @@ generate_dockerfile() {
         fi
     fi
 
-    # Use profile from config if base_image not explicitly set
+    # Use profile from config if base_image not explicitly set, else the
+    # one default base shared with cmd_init and cmd_docker.
     if [[ -z "$base_image" ]]; then
-        base_image=$(get_profile_base_image "${CONFIG_PROFILE_NAME:-minimal}")
+        if [[ -n "${CONFIG_PROFILE_NAME:-}" ]]; then
+            base_image=$(get_profile_base_image "$CONFIG_PROFILE_NAME")
+        else
+            base_image="$ZZCOLLAB_DEFAULT_BASE_IMAGE"
+        fi
     fi
 
 
