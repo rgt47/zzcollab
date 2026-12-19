@@ -1,13 +1,9 @@
 ^renv$
-^renv\.lock$
-^\.Rprofile$
 ^\.Rprofile\.local$
 ^\.github$
 ^README\.md$
-^analysis$
 ^scripts$
 ^data$
-^docker-compose\.yml$
 ^Dockerfile$
 ^\.dockerignore$
 ^\.env$
@@ -93,11 +89,9 @@
 ^CODE_OF_CONDUCT\.md$
 ^[^/]+\.pdf$
 ^notes\.txt$
-^tooling\.lock$
 ^\.zzcollab-state$
 ^tests/shell$
 ^tests/README\.md$
-^tools$
 ^bin$
 ^fixtures$
 ^BOOK-ARCHETYPE-MIGRATION\.md$

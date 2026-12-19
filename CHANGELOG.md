@@ -6,6 +6,20 @@ archived in `CHANGELOG-2.x.md`.
 
 ---
 
+## Unreleased
+
+### Changed
+
+- **The repository root is no longer a zzcollab workspace.** The root
+  `.Rprofile`, `Makefile`, and `tools/` were hand-maintained copies
+  of `templates/`, and `analysis/`, `renv.lock`, `docker-compose.yml`,
+  and `tooling.lock` described no real project. They are removed, and
+  `templates/` is the single copy. The root `Makefile` now holds
+  maintainer targets only (`document`, `test`, `check`, `shell-test`,
+  `shellcheck`, `site`). `tests/shell/test-gates.sh` no longer
+  requires the root and template Makefiles to agree. The R package
+  tarball contents are unchanged.
+
 ## 0.4.2 (2026-11-28)
 
 ### Fixed
