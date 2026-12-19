@@ -4,8 +4,8 @@
 ##############################################################################
 #
 # Gates that must fail when they validated nothing:
-#   - the tinytest runner (TINYTEST_RUN in both Makefiles) fails a suite in
-#     which no expectation ran;
+#   - the tinytest runner (TINYTEST_RUN in templates/Makefile) fails a
+#     suite in which no expectation ran;
 #   - verify credits a baseline only when the file ran to completion with at
 #     least one expectation (_vrf_baseline_ran);
 #   - verify reads the R version from the generated FROM line
@@ -49,12 +49,10 @@ _run_suite() {
 # TINYTEST_RUN
 ##############################################################################
 
-test_tinytest_run_definitions_agree() {
-    local a b
-    a=$(_tinytest_run "$ZZCOLLAB_ROOT/Makefile")
-    b=$(_tinytest_run "$ZZCOLLAB_ROOT/templates/Makefile")
-    assert_not_empty "$a" "root Makefile defines TINYTEST_RUN"
-    assert_equals "$a" "$b" "root and template TINYTEST_RUN agree"
+test_tinytest_run_definition() {
+    local a
+    a=$(_tinytest_run "$ZZCOLLAB_ROOT/templates/Makefile")
+    assert_not_empty "$a" "template Makefile defines TINYTEST_RUN"
     assert_true "grep -q 'length(r) == 0L' <<< \"\$a\"" \
         "TINYTEST_RUN fails when no expectation ran"
 }
@@ -144,28 +142,26 @@ _dry() {
 
 test_check_renv_is_a_non_editing_gate() {
     setup_test
-    local mk out t
-    for mk in "$ZZCOLLAB_ROOT/templates/Makefile" "$ZZCOLLAB_ROOT/Makefile"; do
-        for t in check-renv check-renv-no-strict docker-check-renv; do
-            out=$(_dry "$mk" "$t")
-            assert_true "grep -q 'auto_fix = FALSE' <<< \"\$out\"" \
-                "$(basename "$(dirname "$mk")")/$t does not edit files"
-            assert_true "grep -q 'error_on_fail = TRUE' <<< \"\$out\"" \
-                "$t fails on findings"
-            assert_false "grep -q 'auto_fix = TRUE' <<< \"\$out\"" \
-                "$t never runs the auto-fix"
-        done
-        for t in fix-renv fix-renv-no-strict docker-check-renv-fix; do
-            out=$(_dry "$mk" "$t")
-            assert_true "grep -q 'auto_fix = TRUE' <<< \"\$out\"" \
-                "$t runs the auto-fix"
-        done
-        out=$(_dry "$mk" check-renv-no-fix)
-        assert_true "grep -q 'deprecated' <<< \"\$out\"" \
-            "check-renv-no-fix prints a deprecation notice"
+    local mk="$ZZCOLLAB_ROOT/templates/Makefile" out t
+    for t in check-renv check-renv-no-strict docker-check-renv; do
+        out=$(_dry "$mk" "$t")
+        assert_true "grep -q 'auto_fix = FALSE' <<< \"\$out\"" \
+            "$(basename "$(dirname "$mk")")/$t does not edit files"
+        assert_true "grep -q 'error_on_fail = TRUE' <<< \"\$out\"" \
+            "$t fails on findings"
         assert_false "grep -q 'auto_fix = TRUE' <<< \"\$out\"" \
-            "check-renv-no-fix still does not edit"
+            "$t never runs the auto-fix"
     done
+    for t in fix-renv fix-renv-no-strict docker-check-renv-fix; do
+        out=$(_dry "$mk" "$t")
+        assert_true "grep -q 'auto_fix = TRUE' <<< \"\$out\"" \
+            "$t runs the auto-fix"
+    done
+    out=$(_dry "$mk" check-renv-no-fix)
+    assert_true "grep -q 'deprecated' <<< \"\$out\"" \
+        "check-renv-no-fix prints a deprecation notice"
+    assert_false "grep -q 'auto_fix = TRUE' <<< \"\$out\"" \
+        "check-renv-no-fix still does not edit"
     out=$(_dry "$ZZCOLLAB_ROOT/templates/Makefile" check-renv-slim)
     assert_true "grep -q 'auto_fix = FALSE.*skip_image_pkgs = TRUE' <<< \"\$out\"" \
         "check-renv-slim is a non-editing gate"
@@ -186,9 +182,6 @@ test_fix_hint_matches_variant() {
         "check-renv-no-strict hints fix-renv-no-strict"
     assert_true "grep -q 'make fix-renv-slim ' <<< \"\$(_dry '$mk' check-renv-slim)\"" \
         "check-renv-slim hints fix-renv-slim"
-    mk="$ZZCOLLAB_ROOT/Makefile"
-    assert_true "grep -q 'make fix-renv-no-strict ' <<< \"\$(_dry '$mk' check-renv-no-strict)\"" \
-        "root check-renv-no-strict hints fix-renv-no-strict"
     teardown_test
 }
 
