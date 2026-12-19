@@ -8,6 +8,23 @@ archived in `CHANGELOG-2.x.md`.
 
 ## Unreleased
 
+### Fixed
+
+- **Manuscript and book projects get TeX Live again.** `zzc init`
+  wrote `.zzcollab-state` before recording the archetype, so the
+  state captured `pdf=false` for every archetype. That remembered value
+  then suppressed the TeX Live block on every later `zzc docker` for
+  `manuscript` and `book` projects on a base without TeX (all but
+  `publishing`), and PDF renders failed with "No TeX installation was
+  detected". The archetype is now recorded first. Projects created
+  before this fix keep `pdf=false` in their state; run
+  `zzc config set-local pdf true` and regenerate the Dockerfile.
+- **One default base image.** With no profile configured, adding
+  Docker during `zzc init` (the feature wizard) produced
+  `rocker/r-ver`, while a later `zzc docker` produced
+  `rocker/tidyverse`. Every path now falls back to
+  `ZZCOLLAB_DEFAULT_BASE_IMAGE` (`rocker/tidyverse`).
+
 ### Changed
 
 - **The repository root is no longer a zzcollab workspace.** The root

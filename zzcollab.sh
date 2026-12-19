@@ -353,11 +353,17 @@ cmd_init() {
     # Write a minimal record (R version from config/default; environment fields
     # empty until Docker is added) only when none exists, so a fuller record
     # written by a later 'zzc docker' or an existing project is not clobbered.
+    #
+    # The archetype is recorded in the project config first, and
+    # CONFIG_ARCHETYPE set to the resolved value, because the state writer
+    # derives pdf= from it (get_needs_pdf). Writing the state first recorded
+    # pdf=false for every archetype, and that remembered value then
+    # suppressed TeX Live for manuscript and book on every later 'zzc docker'.
+    config_set "archetype" "${ARCHETYPE:-analysis}" true >/dev/null 2>&1 || true
+    CONFIG_ARCHETYPE="${ARCHETYPE:-analysis}"
     if [[ ! -f .zzcollab-state ]]; then
         _zzc_write_state "${CONFIG_R_VERSION:-$ZZCOLLAB_DEFAULT_R_VERSION}" "" "" "" "" "${ARCHETYPE:-analysis}"
     fi
-    # Record the archetype in the project config too (plan §9.4: both places).
-    config_set "archetype" "${ARCHETYPE:-analysis}" true >/dev/null 2>&1 || true
 
     log_success "Project setup complete"
     echo ""
@@ -387,13 +393,21 @@ init_export_config_vars() {
     [[ -n "${CONFIG_TEAM_NAME:-}" ]]      && TEAM_NAME="$CONFIG_TEAM_NAME"
     export AUTHOR_NAME AUTHOR_EMAIL GITHUB_ACCOUNT TEAM_NAME
 
-    local profile_name base_image
+    # With no profile from the CLI or config, use the same default base as
+    # a standalone 'zzc docker' (ZZCOLLAB_DEFAULT_BASE_IMAGE). Falling back
+    # to 'minimal' here gave rocker/r-ver when the feature wizard added
+    # Docker during init, but rocker/tidyverse when Docker was added later.
+    local profile_name="" base_image
     if [[ "${USER_PROVIDED_PROFILE:-false}" == "true" ]] && [[ -n "${PROFILE_NAME:-}" ]]; then
         profile_name="$PROFILE_NAME"
     else
-        profile_name="${CONFIG_PROFILE_NAME:-minimal}"
+        profile_name="${CONFIG_PROFILE_NAME:-}"
     fi
-    base_image=$(get_profile_base_image "$profile_name")
+    if [[ -n "$profile_name" ]]; then
+        base_image=$(get_profile_base_image "$profile_name")
+    else
+        base_image="$ZZCOLLAB_DEFAULT_BASE_IMAGE"
+    fi
     export BASE_IMAGE="$base_image"
 
     # Research archetype (init-time scaffolding axis): flag > config > analysis.
