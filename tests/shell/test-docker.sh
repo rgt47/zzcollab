@@ -173,6 +173,65 @@ test_texlive_install_skips_when_tlmgr_present() {
   teardown_test
 }
 
+test_tools_install_pdf_utilities_layer() {
+  local out
+  out=$(CONFIG_PDF=true CONFIG_ARCHETYPE=manuscript \
+    generate_tools_install "rocker/tidyverse:4.6.0" 2>/dev/null)
+  assert_output_contains "$out" "command -v qpdf" "pdf project probes qpdf"
+  assert_output_contains "$out" "command -v gs" "pdf project probes ghostscript"
+  out=$(CONFIG_PDF=false CONFIG_ARCHETYPE=package \
+    generate_tools_install "rocker/tidyverse:4.6.0" 2>/dev/null)
+  assert_output_contains "$out" "command -v qpdf" "package type probes qpdf"
+  if printf '%s\n' "$out" | grep -q "command -v gs"; then
+    echo "FAIL: package type should not install ghostscript" >&2
+    return 1
+  fi
+  out=$(CONFIG_PDF=false CONFIG_ARCHETYPE=simulation \
+    generate_tools_install "rocker/tidyverse:4.6.0" 2>/dev/null)
+  if printf '%s\n' "$out" | grep -q "command -v qpdf"; then
+    echo "FAIL: simulation type should not install qpdf" >&2
+    return 1
+  fi
+}
+
+test_pdf_utilities_guard_behavior() {
+  setup_test
+  local out body
+  out=$(CONFIG_PDF=true CONFIG_ARCHETYPE=manuscript \
+    generate_tools_install "rocker/tidyverse:4.6.0" 2>/dev/null)
+  body=$(printf '%s\n' "$out" |
+    sed -n "/^RUN pkgs=''/,/^    fi$/p" | sed '1s/^RUN //')
+  assert_output_contains "$body" "apt-get install" "extracted the utilities RUN"
+  _stub_path "$TEST_TEMP_DIR/has" apt-get rm qpdf gs
+  PATH="$TEST_TEMP_DIR/has" /bin/sh -c "$body"
+  assert_false "[[ -s $TEST_TEMP_DIR/has/calls.log ]]" \
+    "both present: no apt-get call"
+  _stub_path "$TEST_TEMP_DIR/lacks" apt-get rm qpdf
+  PATH="$TEST_TEMP_DIR/lacks" /bin/sh -c "$body"
+  assert_true "grep -q apt-get $TEST_TEMP_DIR/lacks/calls.log" \
+    "ghostscript absent: apt-get installs it"
+  teardown_test
+}
+
+test_tools_install_analysis_gets_quarto_layer() {
+  local out
+  out=$(CONFIG_PDF=false CONFIG_ARCHETYPE=analysis \
+    generate_tools_install "rocker/r-ver:4.6.0" 2>/dev/null)
+  assert_output_contains "$out" "if ! command -v quarto" \
+    "analysis renders a Quarto starter, so it gets the Quarto layer"
+}
+
+test_tools_install_build_headers_only_off_rocker() {
+  local out
+  out=$(CONFIG_PDF=false generate_tools_install "r-base" 2>/dev/null)
+  assert_output_contains "$out" "libuv1-dev" "non-rocker base gets build headers"
+  out=$(CONFIG_PDF=false generate_tools_install "rocker/r-ver:4.6.0" 2>/dev/null)
+  if printf '%s\n' "$out" | grep -q "libuv1-dev"; then
+    echo "FAIL: rocker bases use binaries and need no build headers" >&2
+    return 1
+  fi
+}
+
 test_tools_install_quarto_layer_is_probed() {
   local out
   out=$(CONFIG_PDF=false CONFIG_ARCHETYPE=blog \

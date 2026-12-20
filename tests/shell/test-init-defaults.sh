@@ -131,6 +131,46 @@ test_analysis_starter_is_html_only() {
     teardown_test
 }
 
+# A config override of pdf must be recorded in the state, not the value the
+# state held before.
+test_state_records_config_pdf_override() {
+    setup_test
+    _seed_no_profile_config
+    cd proj
+    _init_project analysis
+    assert_equals "false" "$(_state_pdf)" "analysis starts with pdf=false"
+    bash "$ZZCOLLAB_ROOT/zzcollab.sh" config set-local pdf true \
+        < /dev/null > /dev/null 2>&1 || true
+    bash "$ZZCOLLAB_ROOT/zzcollab.sh" -y --no-build docker --profile tidyverse \
+        < /dev/null > /dev/null 2>&1 || true
+    assert_equals "true" "$(_state_pdf)" \
+        "regeneration records the config pdf=true"
+    teardown_test
+}
+
+# A non-rocker base gets a layout-neutral Dockerfile: the site profile and
+# library are located through R, and packages come from the source snapshot
+# rather than rocker-Ubuntu binaries.
+test_non_rocker_dockerfile_is_layout_neutral() {
+    setup_test
+    _seed_no_profile_config
+    cd proj
+    _init_project analysis
+    bash "$ZZCOLLAB_ROOT/zzcollab.sh" -y --no-build docker --base-image r-base \
+        < /dev/null > /dev/null 2>&1 || true
+    assert_true "grep -q '^FROM r-base:' Dockerfile" "FROM uses r-base"
+    assert_false "grep -v '^#' Dockerfile | grep -q '/usr/local/lib/R'" \
+        "no rocker R paths remain outside comments"
+    assert_true "grep -q 'R RHOME' Dockerfile" "site profile located via R RHOME"
+    assert_false "grep -q 'cran/__linux__/' Dockerfile" \
+        "no rocker-Ubuntu binary repository for a non-rocker base"
+    assert_true "grep -q 'RENV_CONFIG_PPM_ENABLED=FALSE' Dockerfile" \
+        "renv does not rewrite the source URL into a binary URL"
+    assert_true "grep -q 'libuv1-dev' Dockerfile" \
+        "build headers for the source-built dev tooling"
+    teardown_test
+}
+
 ##############################################################################
 # RUN ALL TESTS
 ##############################################################################
