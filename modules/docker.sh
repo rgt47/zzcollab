@@ -84,20 +84,21 @@ generate_tools_install() {
     # check is authoritative (a derived image may still carry the script).
     if [[ "$needs_pdf" == "true" ]]; then
         if ! is_rocker_base_image "$base_image"; then
-            log_warn "PDF output requires a rocker base image (rocker/tidyverse recommended); '$base_image' will fail at build time unless it ships TeX Live or /rocker_scripts/install_texlive.sh"
+            log_warn "PDF output requires a rocker base image (rocker/tidyverse recommended); '$base_image' will fail at build time unless it is derived from a rocker image"
         fi
         local pdf_check=''
         IFS= read -r -d '' pdf_check <<'PDF_CHECK' || true
-# PDF output needs TeX Live. Use the base image's TeX if it has one;
-# otherwise it is installed below with rocker's install_texlive.sh, which
-# only rocker images ship. Fail here, before any other layer, when neither
-# is available.
+# PDF output needs TeX Live in rocker's layout. Use the base image's tree
+# if it has one; otherwise it is installed below with rocker's
+# install_texlive.sh, which only rocker images ship. Fail here, before any
+# other layer, when neither is available.
 RUN <<'TEXCHECK'
-if [ -x /usr/local/texlive/bin/linux/tlmgr ] || command -v tlmgr >/dev/null 2>&1; then
+if [ -x /usr/local/texlive/bin/linux/tlmgr ]; then
   exit 0
 fi
 if [ ! -x /rocker_scripts/install_texlive.sh ]; then
-  echo "ERROR: this project renders PDF, but the base image has no TeX Live" >&2
+  echo "ERROR: this project renders PDF, but the base image has no rocker" >&2
+  echo "ERROR: TeX Live tree (/usr/local/texlive)" >&2
   echo "ERROR: and no /rocker_scripts/install_texlive.sh to install it." >&2
   echo "ERROR: PDF output requires a rocker base image; use rocker/tidyverse," >&2
   echo "ERROR: or set pdf to false (zzc config set-local pdf false)." >&2
@@ -172,9 +173,11 @@ RUN R -e \"install.packages(c(${pkgs}), Ncpus = max(1L, parallel::detectCores())
 
     # TeX Live is gated on the declared pdf capability, and its presence is
     # probed inside the image at build time: the install layer exits early
-    # when the base already has tlmgr (rocker/verse, or any derived image).
-    # The probe tests the tlmgr path before PATH because rocker disables
-    # 'tlmgr path add', so tlmgr can exist off PATH.
+    # when the base already has rocker's TeX tree (rocker/verse, or any image
+    # derived from a rocker TeX build). The probe is the tlmgr path, not
+    # PATH: rocker disables 'tlmgr path add', so tlmgr can exist off PATH,
+    # and the warm-up below assumes rocker's layout (/usr/local/texlive,
+    # /opt/texlive). A TeX installed elsewhere is not accepted.
     #
     # The warm-up runs whenever PDF is needed, including on bases where TeX
     # is already present: it pre-bakes the package closure as root so the
@@ -222,7 +225,7 @@ RUN R -e \"install.packages(c(${pkgs}), Ncpus = max(1L, parallel::detectCores())
 # failing: better to stop and let someone refresh the snapshot deliberately.
 RUN <<'TEXLIVE'
 set -eu
-if [ -x /usr/local/texlive/bin/linux/tlmgr ] || command -v tlmgr >/dev/null 2>&1; then
+if [ -x /usr/local/texlive/bin/linux/tlmgr ]; then
   echo "TeX Live already present in the base image; skipping install."
   exit 0
 fi

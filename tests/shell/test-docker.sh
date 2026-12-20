@@ -136,10 +136,20 @@ test_texcheck_guard_behavior() {
   assert_true "grep -q 'requires a rocker base image' $TEST_TEMP_DIR/err" \
     "the failure names the rocker requirement"
 
+  # tlmgr on PATH outside rocker's layout is not accepted.
   _stub_path "$TEST_TEMP_DIR/tex" tlmgr
   rc=0
-  PATH="$TEST_TEMP_DIR/tex" /bin/sh -c "$body" || rc=$?
-  assert_equals "0" "$rc" "a base with tlmgr passes the check"
+  PATH="$TEST_TEMP_DIR/tex" /bin/sh -c "$body" 2>/dev/null || rc=$?
+  assert_equals "1" "$rc" "tlmgr outside /usr/local/texlive is rejected"
+
+  # A rocker TeX tree passes. Point the probe at a fake tree, since the
+  # real path cannot be created without root.
+  mkdir -p "$TEST_TEMP_DIR/texlive/bin/linux"
+  _stub_path "$TEST_TEMP_DIR/texlive/bin/linux" tlmgr
+  rc=0
+  PATH="$TEST_TEMP_DIR/none" /bin/sh -c \
+    "${body//\/usr\/local\/texlive/$TEST_TEMP_DIR/texlive}" || rc=$?
+  assert_equals "0" "$rc" "a base with rocker's TeX tree passes the check"
   teardown_test
 }
 
@@ -150,11 +160,15 @@ test_texlive_install_skips_when_tlmgr_present() {
   body=$(_heredoc_body "$out" TEXLIVE)
   assert_output_contains "$body" "install_texlive.sh" \
     "extracted the TeX install layer emitted for verse"
-  _stub_path "$TEST_TEMP_DIR/tex" tlmgr apt-get wget
+  mkdir -p "$TEST_TEMP_DIR/texlive/bin/linux"
+  _stub_path "$TEST_TEMP_DIR/texlive/bin/linux" tlmgr
+  _stub_path "$TEST_TEMP_DIR/tools" apt-get wget
   rc=0
-  PATH="$TEST_TEMP_DIR/tex" /bin/sh -c "$body" > "$TEST_TEMP_DIR/out" || rc=$?
-  assert_equals "0" "$rc" "TeX install layer exits cleanly when tlmgr exists"
-  assert_false "[[ -s $TEST_TEMP_DIR/tex/calls.log ]]" \
+  PATH="$TEST_TEMP_DIR/tools" /bin/sh -c \
+    "${body//\/usr\/local\/texlive/$TEST_TEMP_DIR/texlive}" \
+    > "$TEST_TEMP_DIR/out" || rc=$?
+  assert_equals "0" "$rc" "TeX install layer exits cleanly when TeX is present"
+  assert_false "[[ -s $TEST_TEMP_DIR/tools/calls.log ]]" \
     "no apt-get or wget call when TeX is present"
   teardown_test
 }

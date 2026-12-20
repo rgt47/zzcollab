@@ -30,12 +30,12 @@ archived in `CHANGELOG-2.x.md`.
 - **The Dockerfile probes the base image instead of matching its
   name.** pandoc, Quarto, and TeX Live are installed by guarded
   `RUN` layers that test for the tool inside the image at build time
-  (`command -v`, and the `tlmgr` path for TeX) and do nothing when
+  (`command -v` for pandoc and Quarto; rocker's `tlmgr` path for TeX) and do nothing when
   the base already provides it. Previously these decisions matched
   the image name (`*tidyverse*`, `*verse*`), which misjudged any
   base outside the rocker set. A project that needs PDF now requires
   a rocker base: a first build layer fails with a message when the
-  image has neither TeX Live nor rocker's `install_texlive.sh`, and
+  image has neither rocker's TeX Live tree nor its `install_texlive.sh`, and
   generation warns when the base name is not `rocker/*`. The pandoc
   layer is now present in every Dockerfile, and the TeX layers appear
   for `publishing` (`rocker/verse`) too, where they exit early.
