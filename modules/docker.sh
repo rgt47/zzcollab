@@ -121,12 +121,13 @@ RUN if ! command -v pandoc >/dev/null 2>&1; then \\
 
 "
 
-    # The 'blog' and 'book' archetypes render via 'quarto render', and a PDF
-    # project needs a converter as well as a TeX engine. Install Quarto when
-    # the project needs it and the base image lacks it.
+    # The 'analysis', 'blog' and 'book' archetypes scaffold Quarto documents
+    # rendered with 'quarto render', and a PDF project needs a converter as
+    # well as a TeX engine. Install Quarto when the project needs it and the
+    # base image lacks it.
     local needs_quarto="false"
     case "${CONFIG_ARCHETYPE:-}" in
-        blog|book) needs_quarto="true" ;;
+        analysis|blog|book) needs_quarto="true" ;;
     esac
     [[ "$needs_pdf" == "true" ]] && needs_quarto="true"
 
@@ -150,6 +151,32 @@ RUN if ! command -v quarto >/dev/null 2>&1; then \\
 "
     fi
 
+    # qpdf and ghostscript: R CMD check uses qpdf to check PDF sizes (package
+    # type), and tools::compactPDF and font embedding use ghostscript (PDF
+    # projects). rocker/verse ships both; the other rocker bases do not.
+    local pdf_tools=""
+    if [[ "$needs_pdf" == "true" ]]; then
+        pdf_tools="qpdf:qpdf gs:ghostscript"
+    elif [[ "${CONFIG_ARCHETYPE:-}" == "package" ]]; then
+        pdf_tools="qpdf:qpdf"
+    fi
+    if [[ -n "$pdf_tools" ]]; then
+        local probe="" pair
+        for pair in $pdf_tools; do
+            probe+="if ! command -v ${pair%%:*} >/dev/null 2>&1; then pkgs=\"\$pkgs ${pair#*:}\"; fi; \\
+    "
+        done
+        cmds+="# Install PDF utilities the base image lacks (probed at build time).
+RUN pkgs=''; \\
+    ${probe}if [ -n \"\$pkgs\" ]; then \\
+      apt-get update && \\
+      apt-get install -y --no-install-recommends \$pkgs && \\
+      rm -rf /var/lib/apt/lists/*; \\
+    fi
+
+"
+    fi
+
     # R dev-tooling install only. None of these belong in renv.lock (see the
     # package-placement white paper). languageserver (in-container LSP) is
     # installed unless disabled (zzc config set languageserver false). styler
@@ -163,6 +190,17 @@ RUN if ! command -v quarto >/dev/null 2>&1; then \\
     if [[ -f .pre-commit-config.yaml || "${CONFIG_FEAT_CODE_QUALITY:-off}" == "on" ]]; then
         [[ -n "$pkgs" ]] && pkgs="${pkgs}, "
         pkgs="${pkgs}'styler', 'lintr'"
+    fi
+    if [[ -n "$pkgs" ]] && ! is_rocker_base_image "$base_image"; then
+        # Off rocker these packages compile from source; their dependencies
+        # xml2 and fs need these headers, which rocker's binaries do not.
+        cmds+="# Build headers for the R dev tooling below (non-rocker base: source
+# packages). xml2 needs libxml2-dev; fs needs libuv1-dev and pkg-config.
+RUN apt-get update && \\
+    apt-get install -y --no-install-recommends libxml2-dev libuv1-dev pkg-config && \\
+    rm -rf /var/lib/apt/lists/*
+
+"
     fi
     if [[ -n "$pkgs" ]]; then
         cmds+="# Install R dev tooling only (languageserver/styler/lintr, config-gated;
@@ -1152,7 +1190,22 @@ generate_dockerfile_inline() {
     local ubuntu_codename ppm_snapshot ppm_url from_spec
     ubuntu_codename="$(get_ubuntu_codename "$r_version")"
     ppm_snapshot="${PPM_SNAPSHOT:-$(date -d '1 day ago' +%Y-%m-%d 2>/dev/null || date -v-1d +%Y-%m-%d)}"
-    ppm_url="https://packagemanager.posit.co/cran/__linux__/${ubuntu_codename}/${ppm_snapshot}"
+    # Binary URLs are keyed to rocker's Ubuntu release for this R version
+    # (get_ubuntu_codename). Any other base may run a different distribution,
+    # where those binaries can fail to load, so it gets the same dated
+    # snapshot as source packages: slower to install, always correct.
+    # renv rewrites a PPM URL into a binary URL for the distribution it
+    # detects, which fails for one PPM does not build for (e.g. Debian
+    # testing in r-base), so that rewriting is turned off for source URLs.
+    local source_env=""
+    if is_rocker_base_image "$base_image"; then
+        ppm_url="https://packagemanager.posit.co/cran/__linux__/${ubuntu_codename}/${ppm_snapshot}"
+    else
+        ppm_url="https://packagemanager.posit.co/cran/${ppm_snapshot}"
+        source_env="    RENV_CONFIG_PPM_ENABLED=FALSE \\
+"
+        log_info "Non-rocker base '$base_image': R packages install from source (PPM snapshot ${ppm_snapshot})"
+    fi
 
     # Pin the FROM line to a content-addressed digest when available (R-2).
     # Fallback to tag-only reference if digest resolution was skipped.
@@ -1253,18 +1306,20 @@ ENV LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 TZ=UTC \\
     RENV_PATHS_LIBRARY=/opt/renv/library \\
     RENV_PATHS_CACHE=/opt/renv/cache \\
     RENV_CONFIG_REPOS_OVERRIDE="${ppm_url}" \\
-    ZZCOLLAB_CONTAINER=true \\
+${source_env}    ZZCOLLAB_CONTAINER=true \\
     ZZCOLLAB_INSTALL_MODE=${install_mode} \\
     ZZCOLLAB_AUTO_RESTORE=false \\
     XDG_CACHE_HOME=/tmp
 
 ${system_deps_install}
 
-# Configure R to use Posit Package Manager for pre-compiled binaries
+# Configure R to use the dated Posit Package Manager snapshot. The site
+# profile is located with 'R RHOME' rather than rocker's fixed
+# /usr/local/lib/R, so Debian-layout bases such as r-base work too.
 RUN echo 'options(repos = c(CRAN = "${ppm_url}"))' \\
-        >> /usr/local/lib/R/etc/Rprofile.site && \\
+        >> "\$(R RHOME)/etc/Rprofile.site" && \\
     echo 'options(HTTPUserAgent = sprintf("R/%s R (%s)", getRversion(), paste(getRversion(), R.version["platform"], R.version["arch"], R.version["os"])))' \\
-        >> /usr/local/lib/R/etc/Rprofile.site
+        >> "\$(R RHOME)/etc/Rprofile.site"
 
 ${tools_install}
 
@@ -1273,7 +1328,7 @@ ${tools_install}
 # (which contains the LaTeX WARMUP) to avoid busting its BuildKit cache layer
 # on every config change.
 RUN echo 'options(renv.config.sandbox.enabled = FALSE)' \\
-        >> /usr/local/lib/R/etc/Rprofile.site
+        >> "\$(R RHOME)/etc/Rprofile.site"
 
 # Dependency install (self-adapting, INSTALL_MODE=${install_mode}). The block
 # below is emitted by generation-time branch on renv.lock presence. In renv
@@ -1291,7 +1346,7 @@ ${install_block}
 # not touch 'Rscript --vanilla' sessions (they skip the site file); the render
 # CI heredoc keeps its own .libPaths() shim for that reason.
 RUN echo 'local({ lib <- Sys.glob(file.path(Sys.getenv("RENV_PATHS_LIBRARY", "/opt/renv/library"), "*", "*", "*"))[1]; if (length(lib) == 1L && !is.na(lib) && nzchar(lib) && dir.exists(lib)) .libPaths(unique(c(lib, .libPaths()))) })' \\
-        >> /usr/local/lib/R/etc/Rprofile.site
+        >> "\$(R RHOME)/etc/Rprofile.site"
 
 # zzrenvcheck is a validation tool, not a project dependency, and is not
 # installed here: make ensure-zzrenvcheck installs it on the host (or into a
@@ -1305,8 +1360,12 @@ RUN echo 'local({ lib <- Sys.glob(file.path(Sys.getenv("RENV_PATHS_LIBRARY", "/o
 # Own the renv library AND cache (populated as root by the restore above) so the
 # run user can hydrate/snapshot into them; the earlier chmod is non-recursive
 # and predates the restore, so it does not cover the package subdirectories (F-2).
+# The site library is asked of R (.Library.site) rather than assumed to be
+# rocker's /usr/local/lib/R/site-library, and skipped if R reports none.
 RUN useradd --create-home --shell /bin/bash --groups staff \${USERNAME} && \\
-    chown -R \${USERNAME}:\${USERNAME} /usr/local/lib/R/site-library /opt/renv
+    chown -R \${USERNAME}:\${USERNAME} /opt/renv && \\
+    site="\$(Rscript -e 'cat(.Library.site[1])')" && \\
+    if [ -d "\$site" ]; then chown -R \${USERNAME}:\${USERNAME} "\$site"; fi
 
 USER \${USERNAME}
 WORKDIR /home/\${USERNAME}/project

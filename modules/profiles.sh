@@ -267,20 +267,43 @@ get_profile_base_image() {
     [[ "$profile" == "analysis" ]] && profile="tidyverse"
     local bundles_file="${ZZCOLLAB_TEMPLATES_DIR:-$HOME/.zzcollab/templates}/bundles.yaml"
 
-    command -v yq >/dev/null 2>&1 || { echo "rocker/r-ver"; return 0; }
-    [[ ! -f "$bundles_file" ]] && { echo "rocker/r-ver"; return 0; }
+    local default_base="${ZZCOLLAB_DEFAULT_BASE_IMAGE:-rocker/tidyverse}"
 
-    # Pass the profile to yq as data (env(profile)) rather than splicing it
-    # into the query string, so an arbitrary profile name cannot inject yq
-    # expression syntax.
-    local result
-    result=$(profile="$profile" yq eval '.profiles[env(profile)].base_image // ""' "$bundles_file" 2>/dev/null)
+    if [[ ! -f "$bundles_file" ]]; then
+        log_warn "Profile definitions not found ($bundles_file); using $default_base"
+        echo "$default_base"
+        return 0
+    fi
+
+    local result=""
+    if command -v yq >/dev/null 2>&1; then
+        # Pass the profile to yq as data (env(profile)) rather than splicing
+        # it into the query string, so an arbitrary profile name cannot
+        # inject yq expression syntax.
+        result=$(profile="$profile" yq eval '.profiles[env(profile)].base_image // ""' "$bundles_file" 2>/dev/null)
+    else
+        # Without yq, read base_image from the profiles section directly.
+        # bundles.yaml is maintained here in block style, which this
+        # line-based reader relies on; the profile is compared as a string.
+        result=$(awk -v want="$profile" '
+            /^profiles:/ { in_profiles = 1; next }
+            in_profiles && /^[^ #]/ { in_profiles = 0 }
+            !in_profiles { next }
+            /^  [^ #][^:]*:[ ]*$/ {
+                name = $0; sub(/^  /, "", name); sub(/:[ ]*$/, "", name)
+                current = name; next
+            }
+            current == want && /^    base_image:/ {
+                value = $0; sub(/^    base_image:[ ]*/, "", value)
+                gsub(/["\047]/, "", value); print value; exit
+            }' "$bundles_file")
+    fi
 
     if [[ -n "$result" && "$result" != "null" ]]; then
         echo "$result"
     else
-        log_warn "Unknown profile '$profile', using rocker/r-ver"
-        echo "rocker/r-ver"
+        log_warn "Unknown profile '$profile', using $default_base"
+        echo "$default_base"
     fi
 }
 

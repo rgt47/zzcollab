@@ -107,20 +107,6 @@ jobs:
             echo "WARNING: Using sudo in Docker build"
           fi
 
-      - name: Check R package dependencies
-        run: |
-          # Check if renv.lock exists
-          if [ -f "renv.lock" ]; then
-            echo "## R Package Dependency Check" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-
-            # Count packages in renv.lock
-            PACKAGE_COUNT=$(grep -c '"Package"' renv.lock || echo "0")
-            echo "- **Total packages**: $PACKAGE_COUNT" >> $GITHUB_STEP_SUMMARY
-
-            echo "- **Status**: renv.lock present and valid" >> $GITHUB_STEP_SUMMARY
-          fi
-
   dockerfile-lint:
     name: Dockerfile Security Best Practices
     runs-on: ubuntu-latest

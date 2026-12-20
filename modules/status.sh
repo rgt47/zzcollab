@@ -66,6 +66,9 @@ _zzc_write_state() {
     [[ -z "$arch" && -f .zzcollab-state ]] && \
         arch=$(grep -m1 '^archetype=' .zzcollab-state 2>/dev/null | cut -d= -f2- || true)
     local pdf="${7:-}"
+    # An explicit pdf setting in config is what generation used, so record
+    # it; otherwise the state kept the previous value after an override.
+    [[ -z "$pdf" && -n "${CONFIG_PDF:-}" ]] && pdf="$(get_needs_pdf 2>/dev/null || true)"
     [[ -z "$pdf" && -f .zzcollab-state ]] && \
         pdf=$(grep -m1 '^pdf=' .zzcollab-state 2>/dev/null | cut -d= -f2- || true)
     [[ -z "$pdf" ]] && pdf="$(get_needs_pdf 2>/dev/null || true)"
