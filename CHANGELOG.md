@@ -24,6 +24,36 @@ archived in `CHANGELOG-2.x.md`.
   `rocker/r-ver`, while a later `zzc docker` produced
   `rocker/tidyverse`. Every path now falls back to
   `ZZCOLLAB_DEFAULT_BASE_IMAGE` (`rocker/tidyverse`).
+- **`zzc status` no longer reports L3 for an environment that is gone.**
+  The `verified` stamp written by `zzc verify --full` survived
+  `zzc rm docker` and `zzc rm nix`, and status promoted any stamped
+  workspace to L3, so a workspace with no pinned environment still read
+  as verified. Both removals now clear the stamp, and status reports L3
+  only on top of L2; a stamp found below L2 is reported as not applying.
+- **The shell-test workflow failed open.** `shell-tests.yml` piped the
+  suite through `tee` in the default run shell, which has no
+  `pipefail`, so the step took `tee`'s exit status and passed while
+  15 tests failed. The step now runs under `shell: bash`
+  (`-eo pipefail`).
+- **Skipped tests were counted as passes.** `run_test_suite` now reports
+  skips separately (`N passed, M failed, K skipped`), and the runner
+  totals them. The scaffold-build-run tests fail rather than skip when
+  `ZZCOLLAB_REQUIRE_DOCKER_TESTS=1`, which CI sets.
+- **Stale shell tests.** The 15 failing tests were out of date, not
+  evidence of defects in the code they cover:
+  - Nine interactive `zzc init`/`zzc toggle` tests fed answers in the
+    prompt order that predated the forge and languageserver prompts,
+    so every later answer reached the wrong prompt. They now use
+    `_wizard_answers`, which names each answer and holds the prompt
+    order in one place.
+  - The two scaffold-build-run tests scaffolded in a `mktemp`
+    directory whose name contains a period, which is not a valid
+    project name.
+  - The blog tests expected the retired `analysis/posts/` layout; the
+    Apptainer test did not allow `--no-home`; the tools-install test
+    expected `yaml`, which the tools layer deliberately no longer
+    installs (the test now asserts that it does not); and the docs
+    test listed `publishing` as a removed profile.
 
 ### Changed
 

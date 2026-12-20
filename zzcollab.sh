@@ -1210,6 +1210,8 @@ cmd_rm_nix() {
         [[ -f "$f" ]] && rm -f "$f" && removed=1
     done
     if [[ "$removed" -eq 1 ]]; then
+        # The Nix environment an L3 stamp certified no longer exists.
+        _vrf_clear_verified
         log_success "Removed Nix backend (flake.nix/default.nix/flake.lock)"
     else
         log_info "No Nix files to remove"
@@ -2615,6 +2617,10 @@ cmd_rm_docker() {
         log_info "No Docker files to remove"
         return 0
     fi
+
+    # An L3 stamp certifies the image that was rebuilt and tested; with the
+    # image definition gone it no longer holds.
+    _vrf_clear_verified
 
     # The render workflow self-adapts to artifact presence at run time, so with
     # the Dockerfile gone it falls back to a host render. Refresh it from the

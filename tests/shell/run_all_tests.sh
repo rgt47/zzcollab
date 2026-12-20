@@ -62,6 +62,7 @@ echo ""
 
 total_pass=0
 total_fail=0
+total_skip=0
 failed_suites=()
 
 # Find all test files
@@ -98,8 +99,13 @@ for test_file in "${test_files[@]}"; do
         if [[ -n "$results" ]]; then
             pass=$(echo "$results" | sed -E 's/.*[^0-9]([0-9]+) passed.*/\1/')
             fail=$(echo "$results" | sed -E 's/.*[^0-9]([0-9]+) failed.*/\1/')
+            skip=0
+            if [[ "$results" == *skipped* ]]; then
+                skip=$(echo "$results" | sed -E 's/.*[^0-9]([0-9]+) skipped.*/\1/')
+            fi
             total_pass=$((total_pass + pass))
             total_fail=$((total_fail + fail))
+            total_skip=$((total_skip + skip))
             echo "  $results"
         fi
 
@@ -117,7 +123,7 @@ echo ""
 echo "=============================================="
 echo "SUMMARY"
 echo "=============================================="
-echo "Total: $total_pass passed, $total_fail failed"
+echo "Total: $total_pass passed, $total_fail failed, $total_skip skipped"
 
 if zzc_test_check_real_config; then
     echo "Real user config unchanged: $ZZCOLLAB_TEST_REAL_CONFIG"

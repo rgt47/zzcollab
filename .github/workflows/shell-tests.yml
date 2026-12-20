@@ -20,10 +20,18 @@ jobs:
       uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
     - name: Run shell test suite
+      # An explicit 'shell: bash' runs the step with -eo pipefail. The default
+      # run shell has no pipefail, so the exit status of the pipe below was
+      # tee's, and a failing suite still passed the step.
+      shell: bash
+      env:
+        # The runner has Docker, so the scaffold-build-run tests must run
+        # here: a missing daemon fails them instead of skipping them.
+        ZZCOLLAB_REQUIRE_DOCKER_TESTS: "1"
       run: |
         # run_all_tests.sh auto-discovers and runs every tests/shell/test-*.sh.
-        # Capture the output once (pipefail makes the step fail if the suite
-        # fails) so the report artifact does not re-run the whole suite.
+        # Capture the output once so the report artifact does not re-run the
+        # whole suite.
         mkdir -p test-reports
         {
           echo "# Shell Tests Report"

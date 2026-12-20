@@ -177,9 +177,20 @@ cmd_status() {
     level=$(_zzc_compute_level "$backend" "$docker_on")
     # zzc verify --full stamps this on a successful rebuild+test. Any later
     # regeneration rewrites .zzcollab-state without the key, so a changed
-    # environment reverts to unverified automatically.
+    # environment reverts to unverified automatically. The stamp certifies a
+    # pinned environment (L2); when that environment is gone (zzc rm docker,
+    # zzc rm nix, or a deleted Dockerfile) the stamp no longer describes the
+    # project and is not reported as L3.
+    local verified_stale=""
     verified=$(_zzc_state_get verified "$d")
-    if [[ -n "$verified" ]]; then level="L3"; fi
+    if [[ -n "$verified" ]]; then
+        if [[ "$level" == "L2" ]]; then
+            level="L3"
+        else
+            verified_stale="$verified"
+            verified=""
+        fi
+    fi
     # Prefer the generator-written state record; fall back to grepping FROM
     # for older repos that predate .zzcollab-state.
     base=$(_zzc_state_get base_image "$d")
@@ -225,6 +236,8 @@ cmd_status() {
     echo "Levels: L0 locatable, L1 pinned packages, L2 pinned environment, L3 verified."
     if [[ -n "$verified" ]]; then
         echo "verified: $verified  (zzc verify --full)"
+    elif [[ -n "$verified_stale" ]]; then
+        echo "verified: no  (the $verified_stale stamp applies to a pinned environment, which is no longer present)"
     else
         echo "verified: no  (run 'zzc verify' for coherence, 'zzc verify --full' for L3)"
     fi
