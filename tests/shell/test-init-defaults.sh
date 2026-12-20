@@ -116,6 +116,21 @@ test_init_then_docker_uses_default_base() {
     teardown_test
 }
 
+# The analysis type does not install TeX, so its starter must not declare a
+# pdf format that the image cannot render.
+test_analysis_starter_is_html_only() {
+    setup_test
+    _seed_no_profile_config
+    cd proj
+    _init_project analysis
+    assert_true "[[ -f analysis/report/index.qmd ]]" "analysis starter exists"
+    assert_true "grep -q '^  html:' analysis/report/index.qmd" \
+        "analysis starter declares an html format"
+    assert_false "grep -q '^  pdf:' analysis/report/index.qmd" \
+        "analysis starter declares no pdf format"
+    teardown_test
+}
+
 ##############################################################################
 # RUN ALL TESTS
 ##############################################################################

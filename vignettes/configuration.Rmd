@@ -483,14 +483,14 @@ Base image: `rocker/rstudio:latest`. RStudio Server at
 Base image: `rocker/verse:latest`, which ships TeX Live and Quarto
 already baked in by rocker upstream (`install_texlive.sh` is run when
 rocker builds `verse` from `tidyverse`). Choosing this profile does not
-by itself set `archetype` or `pdf` — those are separate settings (see
+by itself set `archetype` or `pdf`; those are separate settings (see
 Section 5) that control whether the generator *also* installs anything
-on top of what `rocker/verse` already provides. In practice, because
-`rocker/verse` already has TeX Live, the TeX-install block in the
-generator is skipped on this profile regardless of `pdf`'s value; the
-only thing `pdf`/`archetype` still control on `publishing` is the
-LaTeX-package warm-up block (pre-baking the specific package closure
-your render needs, as root, at build time).
+on top of what `rocker/verse` already provides. The generated
+Dockerfile probes the image at build time: on `rocker/verse` the TeX
+install layer finds `tlmgr` and exits without installing, so the only
+effective PDF step on `publishing` is the LaTeX-package warm-up
+(pre-baking the package closure your render needs, as root, at build
+time). PDF output requires a rocker base image.
 
 ### Specialized Environments via a Custom Base Image
 
@@ -847,7 +847,8 @@ the two YAML files directly for provenance) is the only way to answer
 ## Performance
 
 - `minimal` and `tidyverse` build fastest; `publishing` is the largest
-  and slowest cold build (4.2GB, full TeX Live baked in by rocker).
+  and slowest cold build (4.2GB; TeX Live, ghostscript, qpdf, and
+  further R packages baked in by rocker).
 - A profile switch on an existing project (`zzc docker --profile X`)
   only changes the base image and regenerates the Dockerfile; it does
   not retroactively add the switched-to profile's advertised packages

@@ -18,44 +18,20 @@ set -euo pipefail
 #=============================================================================
 # get_profile_base_image() is defined in profiles.sh (data-driven from
 # bundles.yaml). Do not redefine here.
-
-# Determine what tools are already in the base image
-get_base_image_tools() {
-    local base_image="$1"
-    local has_pandoc="false"
-
-    case "$base_image" in
-        *tidyverse*|*verse*|*rstudio*|*shiny*)
-            has_pandoc="true"
-            ;;
+#
+# What the base image already provides (pandoc, Quarto, TeX Live) is probed
+# inside the image at build time by the guarded RUN blocks that
+# generate_tools_install emits, not inferred from the image name. Name
+# matching was wrong for any base outside the rocker set and broke on
+# substrings ('tidyverse' contains 'verse'). The one name-based check left
+# is this advisory: PDF support relies on rocker's install_texlive.sh, which
+# only rocker images ship. The build-time guard is authoritative; this only
+# lets generation warn early.
+is_rocker_base_image() {
+    case "$1" in
+        rocker/*|docker.io/rocker/*) return 0 ;;
+        *) return 1 ;;
     esac
-
-    echo "$has_pandoc"
-}
-
-# Whether the base image already bakes in the Quarto CLI. Verified by running
-# `quarto --version` in each rocker/* base: tidyverse, verse, and rstudio all
-# ship it (1.9.37 as of writing); rocker/r-ver (the minimal profile) does not.
-# Mirrors get_base_image_tools's grouping today, but is kept separate since
-# pandoc and Quarto presence are unrelated facts about the upstream image and
-# could diverge in a future rocker release.
-# Whether the base image already ships a TeX Live distribution. Verified by
-# inspecting each rocker/* base: only verse has /usr/local/texlive, because
-# rocker runs install_texlive.sh when building it. tidyverse, rstudio and
-# r-ver ship the tinytex R package but no TeX tree for it to drive, so a
-# PDF render there fails at run time with 'No TeX installation was detected'.
-# The tidyverse arm must come first: 'tidyverse' contains the substring
-# 'verse', so a lone *verse* glob would match it and wrongly report true.
-get_base_image_has_texlive() {
-    local base_image="$1"
-    local has_texlive="false"
-
-    case "$base_image" in
-        *tidyverse*) has_texlive="false" ;;
-        *verse*)     has_texlive="true" ;;
-    esac
-
-    echo "$has_texlive"
 }
 
 # Resolve whether this project needs a PDF toolchain. Precedence mirrors
@@ -82,92 +58,106 @@ get_needs_pdf() {
     esac
 }
 
-get_base_image_has_quarto() {
-    local base_image="$1"
-    local has_quarto="false"
-
-    case "$base_image" in
-        *tidyverse*|*verse*|*rstudio*|*shiny*)
-            has_quarto="true"
-            ;;
-    esac
-
-    echo "$has_quarto"
-}
-
 # Pinned Quarto CLI version for the install fallback below.
 ZZCOLLAB_QUARTO_VERSION="${ZZCOLLAB_QUARTO_VERSION:-1.6.43}"
 
-# Generate install commands for missing tools
-# TinyTeX is excluded by default. The project directory is bind-mounted
-# from the host, so LaTeX rendering typically runs on the host.
+# Generate the complement layers: tools a project needs that the base image
+# may lack. Each layer is emitted when the project needs the capability and
+# probes for it inside the image at build time, so it is a no-op on a base
+# that already provides it. Guards use 'if ...; then ...; fi', never
+# 'A || B && C', which would run C even when A succeeds.
 generate_tools_install() {
     local base_image="$1"
-    local has_pandoc
-    has_pandoc=$(get_base_image_tools "$base_image")
-
     local cmds=""
 
-    if [[ "$has_pandoc" == "false" ]]; then
-        cmds+="# Install pandoc for document rendering
-RUN apt-get update && apt-get install -y --no-install-recommends pandoc && rm -rf /var/lib/apt/lists/*
+    load_config 2>/dev/null || true
+
+    # Does this project render PDF? Resolved once and used by the Quarto and
+    # TeX Live decisions below.
+    local needs_pdf
+    needs_pdf=$(get_needs_pdf)
+
+    # PDF requires a rocker base: TeX Live is installed with rocker's own
+    # install_texlive.sh. Check this first, in its own small layer, so a
+    # non-rocker base fails in seconds rather than after the tool layers.
+    # Generation can only see the image name, so it warns; the build-time
+    # check is authoritative (a derived image may still carry the script).
+    if [[ "$needs_pdf" == "true" ]]; then
+        if ! is_rocker_base_image "$base_image"; then
+            log_warn "PDF output requires a rocker base image (rocker/tidyverse recommended); '$base_image' will fail at build time unless it is derived from a rocker image"
+        fi
+        local pdf_check=''
+        IFS= read -r -d '' pdf_check <<'PDF_CHECK' || true
+# PDF output needs TeX Live in rocker's layout. Use the base image's tree
+# if it has one; otherwise it is installed below with rocker's
+# install_texlive.sh, which only rocker images ship. Fail here, before any
+# other layer, when neither is available.
+RUN <<'TEXCHECK'
+if [ -x /usr/local/texlive/bin/linux/tlmgr ]; then
+  exit 0
+fi
+if [ ! -x /rocker_scripts/install_texlive.sh ]; then
+  echo "ERROR: this project renders PDF, but the base image has no rocker" >&2
+  echo "ERROR: TeX Live tree (/usr/local/texlive)" >&2
+  echo "ERROR: and no /rocker_scripts/install_texlive.sh to install it." >&2
+  echo "ERROR: PDF output requires a rocker base image; use rocker/tidyverse," >&2
+  echo "ERROR: or set pdf to false (zzc config set-local pdf false)." >&2
+  exit 1
+fi
+TEXCHECK
+
+PDF_CHECK
+        cmds+="$pdf_check"
+    fi
+
+    # pandoc is needed by every rmarkdown render, so the layer is always
+    # emitted; it installs only when the base image lacks pandoc.
+    cmds+="# Install pandoc when the base image lacks it (probed at build time).
+RUN if ! command -v pandoc >/dev/null 2>&1; then \\
+      apt-get update && \\
+      apt-get install -y --no-install-recommends pandoc && \\
+      rm -rf /var/lib/apt/lists/*; \\
+    fi
+
+"
+
+    # The 'blog' and 'book' archetypes render via 'quarto render', and a PDF
+    # project needs a converter as well as a TeX engine. Install Quarto when
+    # the project needs it and the base image lacks it.
+    local needs_quarto="false"
+    case "${CONFIG_ARCHETYPE:-}" in
+        blog|book) needs_quarto="true" ;;
+    esac
+    [[ "$needs_pdf" == "true" ]] && needs_quarto="true"
+
+    if [[ "$needs_quarto" == "true" ]]; then
+        # TARGETARCH is predefined by BuildKit (amd64 / arm64) and matches
+        # Quarto's release-asset suffixes; it must be declared with ARG to be
+        # readable in the RUN. The apt lists are removed after gdebi, which
+        # resolves the package's dependencies through them.
+        cmds+="# Install the Quarto CLI when the base image lacks it (probed at build
+# time). TARGETARCH keeps the asset correct on arm64 and amd64.
+ARG TARGETARCH
+RUN if ! command -v quarto >/dev/null 2>&1; then \\
+      apt-get update && \\
+      apt-get install -y --no-install-recommends wget gdebi-core && \\
+      wget -q \"https://github.com/quarto-dev/quarto-cli/releases/download/v${ZZCOLLAB_QUARTO_VERSION}/quarto-${ZZCOLLAB_QUARTO_VERSION}-linux-\${TARGETARCH}.deb\" && \\
+      gdebi -n \"quarto-${ZZCOLLAB_QUARTO_VERSION}-linux-\${TARGETARCH}.deb\" && \\
+      rm \"quarto-${ZZCOLLAB_QUARTO_VERSION}-linux-\${TARGETARCH}.deb\" && \\
+      rm -rf /var/lib/apt/lists/*; \\
+    fi
 
 "
     fi
 
     # R dev-tooling install only. None of these belong in renv.lock (see the
     # package-placement white paper). languageserver (in-container LSP) is
-    # installed unless disabled (zzc config set languageserver false). styler and
-    # lintr are added when the code-quality feature is active, since with no host
-    # R the linters must run in the container. Project packages such as yaml and
-    # here are NOT installed here: they are ordinary dependencies declared in
-    # DESCRIPTION and restored from renv.lock. Ncpus parallelises the binary
-    # install (white paper F-8).
-    load_config 2>/dev/null || true
-
-    # Does this project render PDF? Resolved once here and used by both the
-    # converter and TeX Live decisions below.
-    local needs_pdf
-    needs_pdf=$(get_needs_pdf)
-
-    # The 'blog' and 'book' archetypes render via 'quarto render' (see
-    # render-report.yml), regardless of which profile backs the Dockerfile.
-    # Most rocker/* bases bake Quarto in already (get_base_image_has_quarto),
-    # but the minimal profile's rocker/r-ver does not, so that combination
-    # left 'quarto' missing from $PATH and failed the render step at
-    # container-run time with no build-time signal. Install it explicitly
-    # whenever the base lacks it and the archetype needs it.
-    #
-    # A declared pdf capability also requires it: a PDF render needs a
-    # converter, not just a TeX engine, and rocker/r-ver ships neither
-    # Quarto nor pandoc. Without this, declaring pdf on a minimal base would
-    # produce an image holding a full TeX tree with nothing able to drive it.
-    local has_quarto needs_quarto
-    has_quarto=$(get_base_image_has_quarto "$base_image")
-    needs_quarto="false"
-    case "${CONFIG_ARCHETYPE:-}" in
-        blog|book) needs_quarto="true" ;;
-    esac
-    [[ "$needs_pdf" == "true" ]] && needs_quarto="true"
-
-    if [[ "$needs_quarto" == "true" && "$has_quarto" == "false" ]]; then
-        # TARGETARCH is predefined by BuildKit (amd64 / arm64) and happens to
-        # match Quarto's release-asset suffixes exactly. It must still be
-        # declared with ARG to be readable in the RUN. Previously this was
-        # hardcoded to linux-amd64.deb, which cannot install on an arm64
-        # build; that was latent while only blog/book on a minimal base hit
-        # this path, and would have become reachable via the pdf capability.
-        cmds+="# Install Quarto CLI (base image lacks it, and this project renders via
-# 'quarto render'). TARGETARCH keeps the asset correct on arm64 and amd64.
-ARG TARGETARCH
-RUN apt-get update && apt-get install -y --no-install-recommends wget gdebi-core && rm -rf /var/lib/apt/lists/* && \\
-    wget -q \"https://github.com/quarto-dev/quarto-cli/releases/download/v${ZZCOLLAB_QUARTO_VERSION}/quarto-${ZZCOLLAB_QUARTO_VERSION}-linux-\${TARGETARCH}.deb\" && \\
-    gdebi -n \"quarto-${ZZCOLLAB_QUARTO_VERSION}-linux-\${TARGETARCH}.deb\" && \\
-    rm \"quarto-${ZZCOLLAB_QUARTO_VERSION}-linux-\${TARGETARCH}.deb\"
-
-"
-    fi
-
+    # installed unless disabled (zzc config set languageserver false). styler
+    # and lintr are added when the code-quality feature is active, since with
+    # no host R the linters must run in the container. Project packages such
+    # as yaml and here are NOT installed here: they are ordinary dependencies
+    # declared in DESCRIPTION and restored from renv.lock. Ncpus parallelises
+    # the binary install (white paper F-8).
     local pkgs=""
     [[ "${CONFIG_LANGUAGESERVER:-true}" == "true" ]] && pkgs="'languageserver'"
     if [[ -f .pre-commit-config.yaml || "${CONFIG_FEAT_CODE_QUALITY:-off}" == "on" ]]; then
@@ -181,33 +171,29 @@ RUN R -e \"install.packages(c(${pkgs}), Ncpus = max(1L, parallel::detectCores())
 "
     fi
 
-    # TeX Live is gated on the declared pdf capability, not on the base image.
-    # Keying it off the base was wrong in both directions: a tidyverse base
-    # chosen for its arm64 variant pulled in ~650MB of TeX for an HTML-only
-    # project, while a manuscript on rocker/rstudio or rocker/r-ver got no TeX
-    # at all and failed at render time with 'No TeX installation was detected'
-    # and no build-time signal. Need now comes from the project (get_needs_pdf)
-    # and the capability is probed from the base (get_base_image_has_texlive),
-    # so only the gap is installed. This mirrors how Quarto is handled above.
+    # TeX Live is gated on the declared pdf capability, and its presence is
+    # probed inside the image at build time: the install layer exits early
+    # when the base already has rocker's TeX tree (rocker/verse, or any image
+    # derived from a rocker TeX build). The probe is the tlmgr path, not
+    # PATH: rocker disables 'tlmgr path add', so tlmgr can exist off PATH,
+    # and the warm-up below assumes rocker's layout (/usr/local/texlive,
+    # /opt/texlive). A TeX installed elsewhere is not accepted.
     #
-    # The warm-up runs whenever PDF is needed, including on verse where TeX is
-    # already present: it pre-bakes the package closure as root so the non-root
-    # user never has to install LaTeX packages mid-render. The install step
-    # runs only when the base lacks TeX. This block lands before the renv.lock
-    # COPY, so a lockfile change does not invalidate the layer.
-    local has_texlive
-    has_texlive=$(get_base_image_has_texlive "$base_image")
+    # The warm-up runs whenever PDF is needed, including on bases where TeX
+    # is already present: it pre-bakes the package closure as root so the
+    # non-root user never has to install LaTeX packages mid-render. This
+    # block lands before the renv.lock COPY, so a lockfile change does not
+    # invalidate the layer.
     if [[ "$needs_pdf" == "true" ]]; then
         cmds+="
 "
-        if [[ "$has_texlive" == "false" ]]; then
-            # Read into a variable rather than "$(cat <<'EOF')": bash 3.2
-            # (the system bash on macOS) still scans a heredoc body inside
-            # command substitution for quotes, so an apostrophe in the prose
-            # below would unbalance its quote state and raise a syntax error
-            # hundreds of lines further down. read -d '' sidesteps that.
-            local texlive_block=''
-            IFS= read -r -d '' texlive_block <<'TEXLIVE_BLOCK' || true
+        # Read into a variable rather than "$(cat <<'EOF')": bash 3.2
+        # (the system bash on macOS) still scans a heredoc body inside
+        # command substitution for quotes, so an apostrophe in the prose
+        # below would unbalance its quote state and raise a syntax error
+        # hundreds of lines further down. read -d '' sidesteps that.
+        local texlive_block=''
+        IFS= read -r -d '' texlive_block <<'TEXLIVE_BLOCK' || true
 # Install TeX Live with rocker's own script, which the tidyverse image
 # bundles and which is what rocker runs to build verse on top of tidyverse.
 # Preferred over tinytex::install_tinytex(): that validates its result
@@ -239,6 +225,10 @@ RUN R -e \"install.packages(c(${pkgs}), Ncpus = max(1L, parallel::detectCores())
 # failing: better to stop and let someone refresh the snapshot deliberately.
 RUN <<'TEXLIVE'
 set -eu
+if [ -x /usr/local/texlive/bin/linux/tlmgr ]; then
+  echo "TeX Live already present in the base image; skipping install."
+  exit 0
+fi
 # Refresh the apt lists unconditionally. install_texlive.sh apt-installs
 # wget, perl and xzdec, but only runs apt-get update when it detects the
 # lists are empty, and that detection misses the state the pandoc and
@@ -290,17 +280,20 @@ fi
 
 echo "TeX Live repository: $repo"
 /rocker_scripts/install_texlive.sh "$repo"
-R -e "install.packages(c('curl', 'bookdown'))"
 TEXLIVE
 
-# Renviron.site (written above) only covers R sessions. Add the stable
-# arch-agnostic bin/linux symlink to PATH as well so a shell-side
-# 'quarto render --to pdf' finds lualatex without going through R.
+# Renviron.site (written by install_texlive.sh) only covers R sessions. Add
+# the stable arch-agnostic bin/linux symlink to PATH as well so a shell-side
+# 'quarto render --to pdf' finds lualatex without going through R. Emitted
+# unconditionally; on a base that already has TeX it is a harmless repeat.
 ENV PATH="/usr/local/texlive/bin/linux:${PATH}"
 
+# The warm-up needs bookdown, and tinytex needs curl; rocker/verse ships
+# both, rocker/tidyverse does not. Install only what is missing.
+RUN R -e "for (p in c('curl', 'bookdown')) if (!requireNamespace(p, quietly = TRUE)) install.packages(p)"
+
 TEXLIVE_BLOCK
-            cmds+="$texlive_block"
-        fi
+        cmds+="$texlive_block"
         # read -d '' rather than "$(cat <<'EOF')" for the same bash 3.2
         # reason noted above: an apostrophe in the prose below would other-
         # wise unbalance the quote state inside command substitution.
