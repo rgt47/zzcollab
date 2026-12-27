@@ -1,3 +1,8 @@
+# zzcollab 0.4.3
+
+No R package changes. The render workflow template now renders each
+report in its own R process (see `CHANGELOG.md`).
+
 # zzcollab 0.4.2
 
 No R package changes; the CLI raises its zzrenvcheck minimum to

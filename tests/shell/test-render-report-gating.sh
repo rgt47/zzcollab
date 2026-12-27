@@ -266,6 +266,21 @@ test_status_render_line() {
 }
 
 ##############################################################################
+# Template: one R process per report
+##############################################################################
+
+# Structural check. In a shared process, packages that add LaTeX dependencies
+# on first load (kableExtra) add them to the first report only.
+test_template_renders_each_report_in_its_own_process() {
+    local tpl="$ZZCOLLAB_ROOT/templates/workflows/render-report.yml"
+
+    assert_equals "3" "$(grep -c 'system2(rscript, ' "$tpl")" \
+        "nix, container and host steps start one Rscript per report"
+    assert_equals "0" "$(grep -cE '^ *rmarkdown::render\(' "$tpl" || true)" \
+        "no step calls rmarkdown::render() in the shared process"
+}
+
+##############################################################################
 # RUN ALL TESTS
 ##############################################################################
 
