@@ -393,6 +393,24 @@ test_l3_withdrawn_when_environment_removed() {
     teardown_test
 }
 
+# PPM publishes a day's snapshot only later that day, so a generated
+# Dockerfile must default to yesterday's snapshot, never today's.
+test_ppm_snapshot_defaults_to_yesterday() {
+    setup_test
+    _seed_config
+    cd proj
+    unset PPM_SNAPSHOT
+    # The one-step scaffold substitutes template variables before it
+    # generates the Dockerfile, which is where today's date leaked in.
+    _zzc minimal --yes --no-build || { echo "FAIL: scaffold"; teardown_test; return 1; }
+    local today yesterday
+    today=$(date +%Y-%m-%d)
+    yesterday=$(date -d '1 day ago' +%Y-%m-%d 2>/dev/null || date -v-1d +%Y-%m-%d)
+    assert_false "grep -q '/$today\"' Dockerfile" "ppm: no snapshot for today"
+    assert_true "grep -q '/$yesterday' Dockerfile" "ppm: yesterday's snapshot used"
+    teardown_test
+}
+
 # Piped answers for the wizard's non-tty fallback, in its prompt order
 # (run_feature_wizard in modules/toggle.sh): backend, forge, then one on/off
 # prompt per feature. Init mode asks for the archetype first and adds the git
