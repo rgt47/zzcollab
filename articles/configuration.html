@@ -69,7 +69,7 @@
                         <h4 data-toc-skip class="author">ZZCOLLAB
 Development Team</h4>
             
-            <h4 data-toc-skip class="date">2026-12-17</h4>
+            <h4 data-toc-skip class="date">2026-12-28</h4>
       
       <small class="dont-index">Source: <a href="https://github.com/rgt47/zzcollab/blob/main/vignettes/configuration.Rmd" class="external-link"><code>vignettes/configuration.Rmd</code></a></small>
       <div class="d-none name"><code>configuration.Rmd</code></div>
@@ -510,7 +510,7 @@ hierarchy is consistent” check.</p>
 <div class="sourceCode" id="cb14"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb14-1"><a href="#cb14-1" tabindex="-1"></a><span class="ex">zzc</span> minimal             <span class="co"># ~650MB, essential dev tools, rocker/r-ver</span></span>
 <span id="cb14-2"><a href="#cb14-2" tabindex="-1"></a><span class="ex">zzc</span> tidyverse           <span class="co"># ~1.2GB, tidyverse ecosystem, rocker/tidyverse</span></span>
 <span id="cb14-3"><a href="#cb14-3" tabindex="-1"></a><span class="ex">zzc</span> rstudio             <span class="co"># ~980MB, RStudio Server, rocker/rstudio</span></span>
-<span id="cb14-4"><a href="#cb14-4" tabindex="-1"></a><span class="ex">zzc</span> publishing          <span class="co"># ~4.2GB, manuscript rendering, rocker/verse</span></span>
+<span id="cb14-4"><a href="#cb14-4" tabindex="-1"></a><span class="ex">zzc</span> manuscript          <span class="co"># PDF manuscript type, rocker/tidyverse + TeX</span></span>
 <span id="cb14-5"><a href="#cb14-5" tabindex="-1"></a></span>
 <span id="cb14-6"><a href="#cb14-6" tabindex="-1"></a><span class="co"># For Shiny, Bioconductor, geospatial, or other domains: build on a</span></span>
 <span id="cb14-7"><a href="#cb14-7" tabindex="-1"></a><span class="co"># custom base image and add packages via renv</span></span>
@@ -636,17 +636,15 @@ emulation breaks pandoc outright.</p>
 and Quarto already baked in by rocker upstream
 (<code>install_texlive.sh</code> is run when rocker builds
 <code>verse</code> from <code>tidyverse</code>). Choosing this profile
-does not by itself set <code>archetype</code> or <code>pdf</code> —
-those are separate settings (see Section 5) that control whether the
-generator <em>also</em> installs anything on top of what
-<code>rocker/verse</code> already provides. In practice, because
-<code>rocker/verse</code> already has TeX Live, the TeX-install block in
-the generator is skipped on this profile regardless of
-<code>pdf</code>’s value; the only thing
-<code>pdf</code>/<code>archetype</code> still control on
-<code>publishing</code> is the LaTeX-package warm-up block (pre-baking
-the specific package closure your render needs, as root, at build
-time).</p>
+does not by itself set <code>archetype</code> or <code>pdf</code>; those
+are separate settings (see Section 5) that control whether the generator
+<em>also</em> installs anything on top of what <code>rocker/verse</code>
+already provides. The generated Dockerfile probes the image at build
+time: on <code>rocker/verse</code> the TeX install layer finds
+<code>tlmgr</code> and exits without installing, so the only effective
+PDF step on <code>publishing</code> is the LaTeX-package warm-up
+(pre-baking the package closure your render needs, as root, at build
+time). PDF output requires a rocker base image.</p>
 </div>
 <div class="section level4">
 <h4 id="specialized-environments-via-a-custom-base-image">Specialized Environments via a Custom Base Image<a class="anchor" aria-label="anchor" href="#specialized-environments-via-a-custom-base-image"></a>
@@ -1081,8 +1079,9 @@ confirm the visibility setting if that matters for your project.</li>
 <ul>
 <li>
 <code>minimal</code> and <code>tidyverse</code> build fastest;
-<code>publishing</code> is the largest and slowest cold build (4.2GB,
-full TeX Live baked in by rocker).</li>
+<code>publishing</code> is the largest and slowest cold build (4.2GB;
+TeX Live, ghostscript, qpdf, and further R packages baked in by
+rocker).</li>
 <li>A profile switch on an existing project
 (<code>zzc docker --profile X</code>) only changes the base image and
 regenerates the Dockerfile; it does not retroactively add the

@@ -65,29 +65,27 @@
 <h2 id="pull-request-workflow">Pull request workflow<a class="anchor" aria-label="anchor" href="#pull-request-workflow"></a></h2>
 <ol style="list-style-type: decimal"><li><p>Fork the repository and create a topic branch off <code>main</code>.</p></li>
 <li>
-<p>Install development dependencies. zzcollab uses <code>renv</code> for the R package side:</p>
+<p>Install development dependencies. The repository has no renv lockfile; install the R package’s dependencies into your library:</p>
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="fu">renv</span><span class="fu">::</span><span class="fu"><a href="https://rstudio.github.io/renv/reference/restore.html" class="external-link">restore</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div>
-<p>For shell development, ensure <code>shellcheck</code>, <code>bats-core</code>, <code>jq</code>, and <code>curl</code> are installed.</p>
+<code class="sourceCode R"><span><span class="fu">pak</span><span class="fu">::</span><span class="fu"><a href="https://pak.r-lib.org/reference/pak.html" class="external-link">pak</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">'devtools'</span>, <span class="st">'tinytest'</span>, <span class="st">'withr'</span>, <span class="st">'knitr'</span>, <span class="st">'rmarkdown'</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
+<p>For shell development, ensure <code>shellcheck</code>, <code>jq</code>, and <code>curl</code> are installed.</p>
 </li>
 <li><p>Make your changes. Keep commits focused; prefer many small commits over one large one.</p></li>
 <li>
 <p>Update tests:</p>
-<ul><li>R changes: <code>tests/testthat/</code>
+<ul><li>R changes: <code>inst/tinytest/test-*.R</code>
 </li>
-<li>CLI changes: <code>tests/integration/</code> (bats) and <code>tests/shellcheck/</code>
+<li>CLI changes: <code>tests/shell/test-*.sh</code>
 </li>
 </ul></li>
 <li>
 <p>Run the relevant local checks:</p>
-<div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="fu">devtools</span><span class="fu">::</span><span class="fu">document</span><span class="op">(</span><span class="op">)</span></span>
-<span><span class="fu">devtools</span><span class="fu">::</span><span class="fu">check</span><span class="op">(</span><span class="op">)</span></span></code></pre></div>
-<div class="sourceCode" id="cb3"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" tabindex="-1"></a><span class="fu">make</span> test</span>
-<span id="cb3-2"><a href="#cb3-2" tabindex="-1"></a><span class="fu">make</span> check-renv</span>
-<span id="cb3-3"><a href="#cb3-3" tabindex="-1"></a><span class="fu">make</span> style          <span class="co"># format R code with styler (in container)</span></span>
-<span id="cb3-4"><a href="#cb3-4" tabindex="-1"></a><span class="fu">make</span> lint           <span class="co"># lint R code with lintr (in container)</span></span>
-<span id="cb3-5"><a href="#cb3-5" tabindex="-1"></a><span class="ex">shellcheck</span> zzcollab.sh modules/<span class="pp">*</span>.sh</span></code></pre></div>
+<div class="sourceCode" id="cb2"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" tabindex="-1"></a><span class="fu">make</span> document       <span class="co"># roxygen2: man/ and NAMESPACE</span></span>
+<span id="cb2-2"><a href="#cb2-2" tabindex="-1"></a><span class="fu">make</span> test           <span class="co"># tinytest suite against load_all()</span></span>
+<span id="cb2-3"><a href="#cb2-3" tabindex="-1"></a><span class="fu">make</span> check          <span class="co"># R CMD check --as-cran on a built tarball</span></span>
+<span id="cb2-4"><a href="#cb2-4" tabindex="-1"></a><span class="fu">make</span> shell-test     <span class="co"># CLI shell test suite</span></span>
+<span id="cb2-5"><a href="#cb2-5" tabindex="-1"></a><span class="fu">make</span> shellcheck     <span class="co"># shellcheck --severity=warning</span></span></code></pre></div>
+<p>The root <code>Makefile</code> holds maintainer targets only. The Makefile that scaffolded projects receive is <code>templates/Makefile</code>.</p>
 </li>
 <li><p>Update <code>NEWS.md</code> (R package side) or <code>CHANGELOG.md</code> (CLI/framework side) depending on which surface changed. Use both if both are affected.</p></li>
 <li><p>Open a pull request against <code>main</code>. Reference any related issues.</p></li>

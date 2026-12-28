@@ -69,7 +69,7 @@
                         <h4 data-toc-skip class="author">ZZCOLLAB
 Development Team</h4>
             
-            <h4 data-toc-skip class="date">2026-12-17</h4>
+            <h4 data-toc-skip class="date">2026-12-28</h4>
       
       <small class="dont-index">Source: <a href="https://github.com/rgt47/zzcollab/blob/main/vignettes/workflow-scholarly-manuscript.Rmd" class="external-link"><code>vignettes/workflow-scholarly-manuscript.Rmd</code></a></small>
       <div class="d-none name"><code>workflow-scholarly-manuscript.Rmd</code></div>
@@ -271,15 +271,13 @@ modules</li>
 </h3>
 <div class="sourceCode" id="cb5"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" tabindex="-1"></a><span class="fu">mkdir</span> penguin-morphology <span class="kw">&amp;&amp;</span> <span class="bu">cd</span> penguin-morphology</span>
 <span id="cb5-2"><a href="#cb5-2" tabindex="-1"></a></span>
-<span id="cb5-3"><a href="#cb5-3" tabindex="-1"></a><span class="ex">zzcollab</span> publishing</span>
+<span id="cb5-3"><a href="#cb5-3" tabindex="-1"></a><span class="ex">zzcollab</span> manuscript</span>
 <span id="cb5-4"><a href="#cb5-4" tabindex="-1"></a></span>
 <span id="cb5-5"><a href="#cb5-5" tabindex="-1"></a><span class="fu">make</span> docker-build</span></code></pre></div>
-<p>We use the <code>publishing</code> profile because this workflow
-renders to <code>pdf_document</code>. The <code>publishing</code>
-profile builds on <code>rocker/verse</code> and bakes the full LaTeX
-package closure into the image at build time, so PDF rendering works
-with no runtime install. When a LaTeX toolchain is absent the profile is
-capability-adaptive and falls back to HTML output.</p>
+<p>We use the <code>manuscript</code> type because this workflow renders
+to <code>pdf_document</code>. It builds on the default
+<code>rocker/tidyverse</code> base and adds a TeX layer at build time,
+so PDF rendering works in the container.</p>
 <p>This creates the standard compendium structure with empty directories
 ready for use. Note that <code>make r</code> runs the
 <code>zzrenvcheck</code> dependency gate before and after the session,
@@ -295,7 +293,7 @@ so package usage stays consistent with <code>DESCRIPTION</code> and
 <span id="cb6-3"><a href="#cb6-3" tabindex="-1"></a><span class="fu">author</span><span class="kw">:</span></span>
 <span id="cb6-4"><a href="#cb6-4" tabindex="-1"></a><span class="at">  </span><span class="kw">-</span><span class="at"> </span><span class="fu">name</span><span class="kw">:</span><span class="at"> Your Name</span></span>
 <span id="cb6-5"><a href="#cb6-5" tabindex="-1"></a><span class="at">    </span><span class="fu">affiliation</span><span class="kw">:</span><span class="at"> Department of Biology</span></span>
-<span id="cb6-6"><a href="#cb6-6" tabindex="-1"></a><span class="fu">date</span><span class="kw">:</span><span class="at"> </span><span class="st">"December 17, 2026"</span></span>
+<span id="cb6-6"><a href="#cb6-6" tabindex="-1"></a><span class="fu">date</span><span class="kw">:</span><span class="at"> </span><span class="st">"December 28, 2026"</span></span>
 <span id="cb6-7"><a href="#cb6-7" tabindex="-1"></a><span class="fu">output</span><span class="kw">:</span></span>
 <span id="cb6-8"><a href="#cb6-8" tabindex="-1"></a><span class="at">  </span><span class="fu">pdf_document</span><span class="kw">:</span></span>
 <span id="cb6-9"><a href="#cb6-9" tabindex="-1"></a><span class="at">    </span><span class="fu">number_sections</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span>

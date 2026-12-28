@@ -101,12 +101,14 @@ Used with GitHub CLI to create private repositories.</p></dd>
 
 
 <dt id="arg-profile">profile<a class="anchor" aria-label="anchor" href="#arg-profile"></a></dt>
-<dd><p>Character string naming the Docker profile / quickstart
-bundle to scaffold, matching the CLI's profiles in
-<code>templates/bundles.yaml</code>: "minimal" (rocker/r-ver), "tidyverse"
-(rocker/tidyverse), "rstudio" (rocker/rstudio), or "publishing"
-(rocker/verse). "analysis" is accepted as a deprecated alias for
-"tidyverse". Defaults to "tidyverse".</p></dd>
+<dd><p>Character string naming the base to scaffold on, matching
+the CLI's base shortcuts in <code>templates/bundles.yaml</code>: "minimal"
+(rocker/r-ver), "tidyverse" (rocker/tidyverse), or "rstudio"
+(rocker/rstudio). "analysis" is accepted as a deprecated alias; it runs
+<code>zzcollab analysis</code>, an analysis-type project on the default
+rocker/tidyverse base. The former "publishing" profile was removed: a
+project that renders PDF gets TeX at build time on any rocker base.
+Defaults to "tidyverse".</p></dd>
 
 </dl></div>
     <div class="section level2">

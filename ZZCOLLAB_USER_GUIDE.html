@@ -150,11 +150,7 @@
 <td>rocker/rstudio</td>
 <td>~980 MB</td>
 <td>RStudio Server development</td>
-</tr><tr><td><code>publishing</code></td>
-<td>rocker/verse</td>
-<td>~4.2 GB</td>
-<td>Manuscript rendering (rmarkdown, bookdown, LaTeX)</td>
-</tr></tbody></table><p>The <code>tidyverse</code> profile was formerly named <code>analysis</code>; <code>analysis</code> is retained as a deprecated alias. The <code>publishing</code> profile is capability-adaptive: it renders PDF by default when a LaTeX toolchain is present and falls back to HTML otherwise. Its LaTeX package closure is pre-baked into the image at build time, so PDF rendering needs no runtime install.</p>
+</tr></tbody></table><p>Each profile is a base shortcut (<code>zzc tidyverse</code>, <code>--base tidyverse</code>). The project type is chosen separately (<code>zzc manuscript</code>, <code>--type manuscript</code>). A type that renders PDF (manuscript, book) adds a TeX layer at build time on any rocker base; the former <code>publishing</code> profile (rocker/verse) was removed.</p>
 <p>For other specialized environments, build from a base image instead of a profile (see <a href="#custom-composition">Custom Composition</a>):</p>
 <table class="table"><thead><tr><th>Environment</th>
 <th>Base Image</th>
@@ -163,7 +159,7 @@
 </tr><tr><td>Machine learning</td>
 <td>tidyverse profile + ML packages via renv</td>
 </tr></tbody></table><div class="sourceCode" id="cb5"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" tabindex="-1"></a><span class="ex">zzc</span> tidyverse                   <span class="co"># new project with tidyverse</span></span>
-<span id="cb5-2"><a href="#cb5-2" tabindex="-1"></a><span class="ex">zzc</span> publishing                  <span class="co"># manuscript rendering (PDF-adaptive)</span></span>
+<span id="cb5-2"><a href="#cb5-2" tabindex="-1"></a><span class="ex">zzc</span> manuscript                  <span class="co"># PDF manuscript on rocker/tidyverse</span></span>
 <span id="cb5-3"><a href="#cb5-3" tabindex="-1"></a><span class="ex">zzc</span> list profiles               <span class="co"># show all profiles with descriptions</span></span></code></pre></div>
 <p>If a workspace already exists, running <code>zzc &lt;profile&gt;</code> switches the Docker profile by regenerating the Dockerfile.</p>
 </div>
@@ -600,8 +596,6 @@ Solution: make check-system-deps</code></pre>
 </ul><p><strong>AMD64-only profiles (run under emulation):</strong></p>
 <ul><li>
 <code>tidyverse</code> (rocker/tidyverse)</li>
-<li>
-<code>publishing</code> (rocker/verse)</li>
 </ul><p><strong>Specialized base images (run under emulation on ARM64):</strong></p>
 <ul><li>rocker/shiny base image (Shiny applications)</li>
 </ul><p>ZZCOLLAB automatically applies <code>--platform linux/amd64</code> when building on ARM64 hosts for images that require emulation.</p>

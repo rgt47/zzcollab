@@ -69,7 +69,7 @@
                         <h4 data-toc-skip class="author">ZZCOLLAB
 Development Team</h4>
             
-            <h4 data-toc-skip class="date">2026-12-17</h4>
+            <h4 data-toc-skip class="date">2026-12-28</h4>
       
       <small class="dont-index">Source: <a href="https://github.com/rgt47/zzcollab/blob/main/vignettes/reproducibility-layers.Rmd" class="external-link"><code>vignettes/reproducibility-layers.Rmd</code></a></small>
       <div class="d-none name"><code>reproducibility-layers.Rmd</code></div>
@@ -631,17 +631,15 @@ and capabilities:</p>
 <span id="cb14-9"><a href="#cb14-9" tabindex="-1"></a><span class="co"># RStudio Server in the browser (~980MB)</span></span>
 <span id="cb14-10"><a href="#cb14-10" tabindex="-1"></a><span class="ex">zzc</span> rstudio</span>
 <span id="cb14-11"><a href="#cb14-11" tabindex="-1"></a></span>
-<span id="cb14-12"><a href="#cb14-12" tabindex="-1"></a><span class="co"># Publishing: manuscript rendering (~4.2GB, rocker/verse base image)</span></span>
-<span id="cb14-13"><a href="#cb14-13" tabindex="-1"></a><span class="co"># Renders PDF when a LaTeX toolchain is present, HTML otherwise</span></span>
-<span id="cb14-14"><a href="#cb14-14" tabindex="-1"></a><span class="co"># (capability-adaptive). The LaTeX closure is pre-baked into the image,</span></span>
-<span id="cb14-15"><a href="#cb14-15" tabindex="-1"></a><span class="co"># so PDF rendering needs no runtime install.</span></span>
-<span id="cb14-16"><a href="#cb14-16" tabindex="-1"></a><span class="ex">zzc</span> publishing</span>
-<span id="cb14-17"><a href="#cb14-17" tabindex="-1"></a></span>
-<span id="cb14-18"><a href="#cb14-18" tabindex="-1"></a><span class="co"># Specialized domains (e.g. GIS, genomics) use a custom base image:</span></span>
-<span id="cb14-19"><a href="#cb14-19" tabindex="-1"></a><span class="ex">zzcollab</span> docker <span class="at">--base-image</span> rocker/geospatial</span>
-<span id="cb14-20"><a href="#cb14-20" tabindex="-1"></a></span>
-<span id="cb14-21"><a href="#cb14-21" tabindex="-1"></a><span class="co"># List all available profiles</span></span>
-<span id="cb14-22"><a href="#cb14-22" tabindex="-1"></a><span class="ex">zzc</span> help profiles</span></code></pre></div>
+<span id="cb14-12"><a href="#cb14-12" tabindex="-1"></a><span class="co"># A PDF manuscript on rocker/tidyverse: the manuscript type adds a</span></span>
+<span id="cb14-13"><a href="#cb14-13" tabindex="-1"></a><span class="co"># TeX layer at build time</span></span>
+<span id="cb14-14"><a href="#cb14-14" tabindex="-1"></a><span class="ex">zzc</span> manuscript</span>
+<span id="cb14-15"><a href="#cb14-15" tabindex="-1"></a></span>
+<span id="cb14-16"><a href="#cb14-16" tabindex="-1"></a><span class="co"># Specialized domains (e.g. GIS, genomics) use a custom base image:</span></span>
+<span id="cb14-17"><a href="#cb14-17" tabindex="-1"></a><span class="ex">zzcollab</span> docker <span class="at">--base-image</span> rocker/geospatial</span>
+<span id="cb14-18"><a href="#cb14-18" tabindex="-1"></a></span>
+<span id="cb14-19"><a href="#cb14-19" tabindex="-1"></a><span class="co"># List all available profiles</span></span>
+<span id="cb14-20"><a href="#cb14-20" tabindex="-1"></a><span class="ex">zzc</span> help profiles</span></code></pre></div>
 </div>
 </div>
 <div class="section level2">

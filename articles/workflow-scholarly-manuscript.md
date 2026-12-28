@@ -137,16 +137,14 @@ summarise_by_species(penguins, body_mass_g)
 ``` bash
 mkdir penguin-morphology && cd penguin-morphology
 
-zzcollab publishing
+zzcollab manuscript
 
 make docker-build
 ```
 
-We use the `publishing` profile because this workflow renders to
-`pdf_document`. The `publishing` profile builds on `rocker/verse` and
-bakes the full LaTeX package closure into the image at build time, so
-PDF rendering works with no runtime install. When a LaTeX toolchain is
-absent the profile is capability-adaptive and falls back to HTML output.
+We use the `manuscript` type because this workflow renders to
+`pdf_document`. It builds on the default `rocker/tidyverse` base and
+adds a TeX layer at build time, so PDF rendering works in the container.
 
 This creates the standard compendium structure with empty directories
 ready for use. Note that `make r` runs the `zzrenvcheck` dependency gate
@@ -163,7 +161,7 @@ title: "Allometric Scaling in Palmer Penguins"
 author:
   - name: Your Name
     affiliation: Department of Biology
-date: "December 17, 2026"
+date: "December 28, 2026"
 output:
   pdf_document:
     number_sections: true

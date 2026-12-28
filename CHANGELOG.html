@@ -50,9 +50,73 @@
 
 <p>Version history for the zzcollab CLI and template framework. R package release notes are in <code>NEWS.md</code>. History prior to the 0.1.0 re-baseline is archived in <code>CHANGELOG-2.x.md</code>.</p>
 <hr><div class="section level2">
-<h2 id="id_042-2026-11-28">0.4.2 (2026-11-28)<a class="anchor" aria-label="anchor" href="#id_042-2026-11-28"></a></h2>
+<h2 id="unreleased">Unreleased<a class="anchor" aria-label="anchor" href="#unreleased"></a></h2>
+<div class="section level3">
+<h3 id="changed">Changed<a class="anchor" aria-label="anchor" href="#changed"></a></h3>
+<ul><li>
+<strong>Project type and base replace archetype and profile.</strong> A project has a type (<code>analysis</code>, <code>manuscript</code>, <code>book</code>, <code>package</code>, <code>simulation</code>, <code>blog</code>) and a base (the shortcuts <code>minimal</code>, <code>tidyverse</code>, <code>rstudio</code>, or any untagged image). Both are bare commands: <code>zzc manuscript</code> creates a manuscript on the default <code>rocker/tidyverse</code> base, and <code>zzc rstudio</code> an analysis project on <code>rocker/rstudio</code>. Each takes the other as one flag (<code>zzc manuscript --base rstudio</code>, <code>zzc rstudio --type simulation</code>); two bare names together, or any other flag, are rejected before anything is written. <code>zzc init</code> takes <code>--type</code> and <code>--base</code>; <code>zzc docker</code> takes <code>--base</code>. A type command in an existing project of another type is refused rather than reshaping it.</li>
+<li>
+<strong><code>zzc analysis</code> is the analysis type.</strong> It was a deprecated alias for the tidyverse profile; it now creates an analysis-type project, which uses the same <code>rocker/tidyverse</code> base by default.</li>
+<li>
+<strong><code>--base</code> drops a tag and rejects a digest.</strong> zzcollab tags the base with the project’s R version and pins the digest itself, so <code>--base rocker/tidyverse:4.6.0</code> previously produced <code>rocker/tidyverse:4.6.0:4.6.0</code>. The tag is now dropped with a warning; a registry port (<code>localhost:5000/img</code>) is kept.</li>
+<li>
+<strong>Config keys <code>type</code> and <code>base</code>.</strong> <code>zzc config set type</code> writes <code>defaults.type</code>; a project config that still has <code>defaults.archetype</code> is read as before, and <code>type</code> wins when both are present. <code>.zzcollab-state</code> records <code>type=</code> and keeps writing <code>archetype=</code> for older readers.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="deprecated">Deprecated<a class="anchor" aria-label="anchor" href="#deprecated"></a></h3>
+<ul><li>
+<code>--archetype</code> (use <code>--type</code>), <code>--profile</code> and <code>-r</code> (use <code>--base</code>), and the config keys <code>archetype</code>, <code>profile</code> and <code>profile_name</code> (use <code>type</code> and <code>base</code>). Each still works and warns when typed; existing configs are read without a warning.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="removed">Removed<a class="anchor" aria-label="anchor" href="#removed"></a></h3>
+<ul><li>
+<strong>The <code>publishing</code> profile (<code>rocker/verse</code>).</strong> A project that renders PDF gets a TeX layer at build time on any rocker base, so a separate base is not needed. <code>zzc publishing</code>, <code>--base publishing</code> and <code>zzc config set base publishing</code> fail with directions. A project config that still names <code>publishing</code> builds on <code>rocker/tidyverse</code> with a warning; a project whose state records <code>rocker/verse</code> keeps it, and <code>--base rocker/verse</code> still works.</li>
+</ul></div>
 <div class="section level3">
 <h3 id="fixed">Fixed<a class="anchor" aria-label="anchor" href="#fixed"></a></h3>
+<ul><li>
+<strong>Non-rocker base images build.</strong> The generated Dockerfile wrote to rocker’s fixed R paths (<code>/usr/local/lib/R/etc/Rprofile.site</code>, <code>/usr/local/lib/R/site-library</code>), so a base such as <code>r-base</code> failed at its second step. The site profile is now located with <code>R RHOME</code> and the site library with <code>.Library.site</code>. A non-rocker base also gets the dated PPM snapshot as source packages (rocker’s Ubuntu binaries may not load on another distribution), with renv’s binary-URL rewriting disabled (<code>RENV_CONFIG_PPM_ENABLED=FALSE</code>), and the build headers the dev tooling needs (<code>libxml2-dev</code>, <code>libuv1-dev</code>, <code>pkg-config</code>). Debian- and Ubuntu-based images with R are supported; PDF output still requires a rocker base.</li>
+<li>
+<strong><code>.zzcollab-state</code> records a config <code>pdf</code> override.</strong> After <code>zzc config set-local pdf true</code>, regeneration used the config value but the state kept the old <code>pdf=false</code>.</li>
+<li>
+<strong>Profile lookup without yq.</strong> <code>get_profile_base_image</code> returned <code>rocker/r-ver</code> for every profile when <code>yq</code> was not installed; it now reads <code>bundles.yaml</code> directly. A missing <code>bundles.yaml</code> or an unknown profile falls back to <code>ZZCOLLAB_DEFAULT_BASE_IMAGE</code> rather than <code>rocker/r-ver</code>.</li>
+<li>
+<strong>Manuscript and book projects get TeX Live again.</strong> <code>zzc init</code> wrote <code>.zzcollab-state</code> before recording the archetype, so the state captured <code>pdf=false</code> for every archetype. That remembered value then suppressed the TeX Live block on every later <code>zzc docker</code> for <code>manuscript</code> and <code>book</code> projects on a base without TeX (all but <code>publishing</code>), and PDF renders failed with “No TeX installation was detected”. The archetype is now recorded first. Projects created before this fix keep <code>pdf=false</code> in their state; run <code>zzc config set-local pdf true</code> and regenerate the Dockerfile.</li>
+<li>
+<strong>One default base image.</strong> With no profile configured, adding Docker during <code>zzc init</code> (the feature wizard) produced <code>rocker/r-ver</code>, while a later <code>zzc docker</code> produced <code>rocker/tidyverse</code>. Every path now falls back to <code>ZZCOLLAB_DEFAULT_BASE_IMAGE</code> (<code>rocker/tidyverse</code>).</li>
+<li>
+<strong><code>zzc status</code> no longer reports L3 for an environment that is gone.</strong> The <code>verified</code> stamp written by <code>zzc verify --full</code> survived <code>zzc rm docker</code> and <code>zzc rm nix</code>, and status promoted any stamped workspace to L3, so a workspace with no pinned environment still read as verified. Both removals now clear the stamp, and status reports L3 only on top of L2; a stamp found below L2 is reported as not applying.</li>
+<li>
+<strong>The shell-test workflow failed open.</strong> <code>shell-tests.yml</code> piped the suite through <code>tee</code> in the default run shell, which has no <code>pipefail</code>, so the step took <code>tee</code>’s exit status and passed while 15 tests failed. The step now runs under <code>shell: bash</code> (<code>-eo pipefail</code>).</li>
+<li>
+<strong>Skipped tests were counted as passes.</strong> <code>run_test_suite</code> now reports skips separately (<code>N passed, M failed, K skipped</code>), and the runner totals them. The scaffold-build-run tests fail rather than skip when <code>ZZCOLLAB_REQUIRE_DOCKER_TESTS=1</code>, which CI sets.</li>
+<li>
+<strong>Stale shell tests.</strong> The 15 failing tests were out of date, not evidence of defects in the code they cover:
+<ul><li>Nine interactive <code>zzc init</code>/<code>zzc toggle</code> tests fed answers in the prompt order that predated the forge and languageserver prompts, so every later answer reached the wrong prompt. They now use <code>_wizard_answers</code>, which names each answer and holds the prompt order in one place.</li>
+<li>The two scaffold-build-run tests scaffolded in a <code>mktemp</code> directory whose name contains a period, which is not a valid project name.</li>
+<li>The blog tests expected the retired <code>analysis/posts/</code> layout; the Apptainer test did not allow <code>--no-home</code>; the tools-install test expected <code>yaml</code>, which the tools layer deliberately no longer installs (the test now asserts that it does not); and the docs test listed <code>publishing</code> as a removed profile.</li>
+</ul></li>
+</ul></div>
+<div class="section level3">
+<h3 id="changed-1">Changed<a class="anchor" aria-label="anchor" href="#changed-1"></a></h3>
+<ul><li>
+<strong>The Dockerfile probes the base image instead of matching its name.</strong> pandoc, Quarto, and TeX Live are installed by guarded <code>RUN</code> layers that test for the tool inside the image at build time (<code>command -v</code> for pandoc and Quarto; rocker’s <code>tlmgr</code> path for TeX) and do nothing when the base already provides it. Previously these decisions matched the image name (<code>*tidyverse*</code>, <code>*verse*</code>), which misjudged any base outside the rocker set. A project that needs PDF now requires a rocker base: a first build layer fails with a message when the image has neither rocker’s TeX Live tree nor its <code>install_texlive.sh</code>, and generation warns when the base name is not <code>rocker/*</code>. The pandoc layer is now present in every Dockerfile, and the TeX layers appear for <code>publishing</code> (<code>rocker/verse</code>) too, where they exit early.</li>
+<li>
+<strong>qpdf and ghostscript.</strong> PDF projects get a build-time-probed layer installing <code>qpdf</code> and <code>ghostscript</code> when the base lacks them; <code>package</code> projects get <code>qpdf</code> (used by <code>R CMD check</code>).</li>
+<li>
+<strong><code>analysis</code> projects get Quarto</strong> when the base lacks it, since the starter is a Quarto document (a no-op on rocker/tidyverse).</li>
+<li>
+<strong>CI:</strong> removed the <code>security-scan.yml</code> step and the <code>benchmarks.yml</code> job that inspected a root <code>renv.lock</code>, which no longer exists; both were no-ops.</li>
+<li>
+<strong>The <code>analysis</code> starter is HTML only.</strong> <code>analysis/report/index.qmd</code> no longer declares a <code>pdf</code> format, which the analysis type’s image could not render without TeX. To add PDF, declare the format and run <code>zzc config set-local pdf true</code>. Existing projects are unchanged.</li>
+<li>
+<strong>The repository root is no longer a zzcollab workspace.</strong> The root <code>.Rprofile</code>, <code>Makefile</code>, and <code>tools/</code> were hand-maintained copies of <code>templates/</code>, and <code>analysis/</code>, <code>renv.lock</code>, <code>docker-compose.yml</code>, and <code>tooling.lock</code> described no real project. They are removed, and <code>templates/</code> is the single copy. The root <code>Makefile</code> now holds maintainer targets only (<code>document</code>, <code>test</code>, <code>check</code>, <code>shell-test</code>, <code>shellcheck</code>, <code>site</code>). <code>tests/shell/test-gates.sh</code> no longer requires the root and template Makefiles to agree. The R package tarball contents are unchanged.</li>
+</ul></div>
+</div>
+<div class="section level2">
+<h2 id="id_042-2026-11-28">0.4.2 (2026-11-28)<a class="anchor" aria-label="anchor" href="#id_042-2026-11-28"></a></h2>
+<div class="section level3">
+<h3 id="fixed-1">Fixed<a class="anchor" aria-label="anchor" href="#fixed-1"></a></h3>
 <ul><li>
 <strong>zzrenvcheck minimum raised to v0.11.2.</strong> v0.11.1 failed <code>make check-renv</code> on R Markdown and Quarto projects whose chunks carry example code: it scanned chunks marked <code>eval: false</code>, read <code><a href="https://rdrr.io/r/base/library.html" class="external-link">library()</a></code> calls written inside strings, and took version pins from prose. v0.11.2 skips all three, in line with <code><a href="https://rstudio.github.io/renv/reference/dependencies.html" class="external-link">renv::dependencies()</a></code>. A test now checks that an installed 0.11.1 is upgraded.</li>
 <li>
@@ -62,7 +126,7 @@
 <div class="section level2">
 <h2 id="id_041-2026-11-27">0.4.1 (2026-11-27)<a class="anchor" aria-label="anchor" href="#id_041-2026-11-27"></a></h2>
 <div class="section level3">
-<h3 id="fixed-1">Fixed<a class="anchor" aria-label="anchor" href="#fixed-1"></a></h3>
+<h3 id="fixed-2">Fixed<a class="anchor" aria-label="anchor" href="#fixed-2"></a></h3>
 <ul><li>
 <strong>zzrenvcheck minimum raised to v0.11.1.</strong> 0.4.0 still required only v0.11.0 (<code>ZZRENVCHECK_MIN</code> in the Makefile template, the default <code>ZZRENVCHECK_TAG</code>), so a host that already had 0.11.0 kept it, and its fix advice still said <code><a href="https://rdrr.io/r/base/quit.html" class="external-link">q()  # Auto-snapshot on exit</a></code>, which 0.4.0 no longer does by default. v0.11.1 says to run <code><a href="https://rstudio.github.io/renv/reference/snapshot.html" class="external-link">renv::snapshot()</a></code> and review the diff, and separates declared from code-only packages in its lockfile warning. A test now checks that an installed 0.11.0 is upgraded.</li>
 </ul></div>
@@ -75,7 +139,7 @@
 <p>The <code>Makefile</code> and <code>.Rprofile</code> templates changed (auto-snapshot is off by default and every run target passes <code>ZZCOLLAB_AUTO_SNAPSHOT</code>; <code>make docker-build PLATFORM=...</code> reaches the build). Run <code>zzc update --dry-run</code>, then <code>zzc update</code>, to regenerate them. Do not use <code>zzc doctor --fix</code> for this: it rewrites only the version stamp line, so the old file would then report itself as current. New projects use implicit renv snapshots; an existing project keeps its setting until changed with <code>renv::settings$snapshot.type("implicit")</code>. The <code>analysis</code> profile name now warns and will be removed in the next release; use <code>tidyverse</code>.</p>
 </div>
 <div class="section level3">
-<h3 id="fixed-2">Fixed<a class="anchor" aria-label="anchor" href="#fixed-2"></a></h3>
+<h3 id="fixed-3">Fixed<a class="anchor" aria-label="anchor" href="#fixed-3"></a></h3>
 <ul><li><p><strong>New projects use implicit renv snapshots.</strong> <code>renv_init_quiet()</code> in the <code>.Rprofile</code> template initialized renv with <code>snapshot.type = "explicit"</code>, which records only <code>DESCRIPTION</code>’s packages. A compendium’s <code>analysis/</code>-only packages belong in <code>renv.lock</code> but not in <code>DESCRIPTION</code> (zzrenvcheck’s compendium rule), so they were never locked, and a <code><a href="https://rstudio.github.io/renv/reference/status.html" class="external-link">renv::status()</a></code> check could not see that drift. It now uses <code>"implicit"</code>, matching the comment in <code>zzc add</code> that already assumed it. Existing projects keep their setting; switch one with <code>renv::settings$snapshot.type("implicit")</code>. Verified with renv 1.3.1: an <code>analysis/</code>-only package is absent from <code>renv.lock</code> under <code>explicit</code> and present under <code>implicit</code>.</p></li>
 <li><p><strong><code>make docker-build PLATFORM=...</code> now builds for that platform.</strong> The Makefile documented ‘Override with make PLATFORM=linux/amd64’, but the build (<code>zzc rebuild</code>) chose <code>--platform</code> from <code>uname -m</code> and ignored it, so an amd64 image could not be built through <code>make</code> on an arm64 Mac, and the build and later <code>make r</code> could disagree. An explicit <code>PLATFORM</code> (command line or environment) is now passed to the build as <code>ZZCOLLAB_PLATFORM</code>, honored by both the build and its cache key; the auto-detected default is not passed, so the build still chooses per base image. Requesting arm64 for <code>rocker/verse</code> (amd64 only) is refused. A native arm64 build warns that CI builds <code>linux/amd64</code> and names the CI-matching command.</p></li>
 <li><p><strong>Run targets match a <code>rocker/verse</code> image on arm64 hosts.</strong> The <code>PLATFORM</code> default was <code>linux/arm64</code> on any arm64 host, while a verse image is always built <code>linux/amd64</code>, so <code>make r</code> and the other run targets requested a platform the local image did not have. The default now comes, in order, from the local image’s <code>zzcollab.platform</code> label (so <code>make r</code> runs whatever <code>make docker-build</code> produced, including an amd64 image built with <code>PLATFORM=linux/amd64</code> on an arm64 Mac), then from the Dockerfile’s base image (verse is amd64), then from the host. <code>make docker-rstudio</code>, which omitted <code>--platform</code>, now passes it like the other run targets.</p></li>
@@ -90,7 +154,7 @@
 <li><p><strong><code>make lint</code> fails when lintr reports anything.</strong> It printed the lints and exited 0, so it could not serve as a gate. It now exits 1 when any lint remains in <code>R/</code> or <code>analysis/</code>; the new <code>make lint-report</code> keeps the old print-only behavior. A project whose code has outstanding lints will see <code>make lint</code> fail after <code>zzc doctor --force</code> refreshes its Makefile.</p></li>
 </ul></div>
 <div class="section level3">
-<h3 id="changed">Changed<a class="anchor" aria-label="anchor" href="#changed"></a></h3>
+<h3 id="changed-2">Changed<a class="anchor" aria-label="anchor" href="#changed-2"></a></h3>
 <ul><li><p><strong>The <code>analysis</code> profile alias warns, and help stops recommending it.</strong> <code>analysis</code> is a deprecated alias for the <code>tidyverse</code> profile and collides with the <code>analysis</code> archetype. Typing it (as a profile command, with <code>--profile</code>, or in <code>config set profile-name</code>) now warns that it will be removed in the next release. A config file that already names it still maps silently to <code>tidyverse</code>; the removal will need to migrate those. The main help listed <code>analysis</code> as the recommended profile and said a profile command switches an existing project, which the code refuses; it now recommends <code>tidyverse</code> and points to <code>zzcollab docker --profile NAME</code>. <code>make r</code> suggested <code>--profile analysis</code> and labeled a tidyverse image ‘analysis’; both now say <code>tidyverse</code>.</p></li>
 <li><p><strong>The <code>CITATION.cff</code> template no longer claims all data are included.</strong> Its abstract said the compendium ‘Contains all data’, false for any deposit that withholds restricted data. It now describes the code and environment, points to the data availability statement, and a comment asks the author to edit it.</p></li>
 <li><p><strong>Both repositories ship a <code>LICENSE.md</code></strong> (GPL-3, matching <code>DESCRIPTION</code>), so GitHub shows the license.</p></li>
@@ -112,7 +176,7 @@
 <ul><li>The container check job in <code>r-package.yml</code> restored packages from Posit’s <code>noble/latest</code> binaries even when the project’s Dockerfile pins a dated snapshot, so the check could run against a different library than the image. Binaries are rebuilt against current dependencies: in missforest, <code>Rfast 2.1.5.2</code> from <code>latest</code> is compiled against <code>RcppParallel 6.2.1</code>, and failed to load (undefined TBB symbol) beside the <code>RcppParallel 5.1.11-2</code> that the lockfile pins to match its 2026-06-29 image. The job now takes the snapshot date from the Dockerfile’s Posit URL and uses <code>noble/&lt;date&gt;</code>, falling back to <code>noble/latest</code> when the Dockerfile pins none or is absent. The renv cache key includes the repository, so a cache filled from one snapshot does not seed another.</li>
 </ul></div>
 <div class="section level3">
-<h3 id="fixed-3">Fixed<a class="anchor" aria-label="anchor" href="#fixed-3"></a></h3>
+<h3 id="fixed-4">Fixed<a class="anchor" aria-label="anchor" href="#fixed-4"></a></h3>
 <ul><li>The shell test suite can no longer write to the owner’s real <code>~/.zzcollab/config.yaml</code>. A new <code>tests/shell/test_isolation.sh</code>, sourced by <code>test_helpers.sh</code> (so every <code>test-*.sh</code> run on its own) and by <code>run_all_tests.sh</code>, points <code>HOME</code>, <code>ZZCOLLAB_CONFIG_USER_DIR</code>, <code>ZZCOLLAB_CONFIG_USER</code>, the <code>XDG_*</code> directories, and <code>GIT_CONFIG_GLOBAL</code> into a per-process temp dir before any module loads, and removes it on exit. It also records the real config’s checksum and mtime (from the pre-isolation <code>HOME</code>) and fails the run with exit 3 if either changed. The leak was in <code>test-config.sh</code>: <code>CONFIG_USER</code> is readonly once <code>modules/config.sh</code> loads, so its <code>export CONFIG_USER=&lt;temp&gt;</code> lines failed and the fixtures and <code>config_set</code> calls wrote the real config. Those tests now write to the sandboxed <code>$CONFIG_USER</code>. <code>run_all_tests.sh</code> no longer aborts under <code>set -e</code> at the first failing suite, so it reports every suite and its summary.</li>
 <li>
 <code>render-book.yml</code> (book archetype) consolidates the fixes that had been applied piecemeal across downstream books, so one unedited workflow serves every book. R packages now install only from Posit’s binary repository (an explicit CRAN <code>repos</code> forced source builds, and <code>fs</code> failed to compile for want of libuv headers, leaving <code>rmarkdown</code> uninstalled); a verify step, run with the project <code>.Rprofile</code> loaded as Quarto’s own R session is, fails the job by name when a required package is missing, since <code><a href="https://rdrr.io/r/utils/install.packages.html" class="external-link">install.packages()</a></code> only warns. Books without a <code>renv.lock</code> install <code>knitr</code>, <code>rmarkdown</code>, and any <code>DESCRIPTION</code> dependencies with pak (plus <code>downlit</code> and <code>xml2</code> when <code>code-link</code> is on). renv books restore into the runner library with system requirements looked up per lockfile package (without re-solving the lockfile, which failed on GitHub-sourced and recommended packages), and the renv autoloader is disabled for the rest of the job so a plain <code>source("renv/activate.R")</code> profile cannot switch the render session to an empty project library. Install sessions run with <code>--no-init-file</code>, since the zzcollab <code>.Rprofile</code> sets CRAN source as the repository on a host. Engine detection matches only chunk fences at the start of a line, so a chunk header quoted in prose no longer provisions R. The workflow also gains the PDF edition (TinyTeX, a single all-format render, the ‘Latest PDF’ release) when a <code>pdf</code> format is declared, Chrome Headless Shell for Mermaid in PDF, a job timeout (90 min) and render timeout (30 min) in place of GitHub’s 360-minute default, a concurrency group, full-history checkout, a weekly scheduled run, and current action majors. Per-book differences move to an optional <code>.github/book-ci.yml</code> (<code>quarto</code>, <code>engines</code>, <code>apt</code>, <code>backend</code>) and optional <code>tools/ci/pre-render</code> and <code>tools/ci/post-deploy</code> hooks. Verified on 2026-11-11 across 13 Quarto books (prose, knitr with and without renv, Jupyter, Mermaid, and a Dockerfile book on the host backend): every pull request and deploy run passed.</li>
@@ -158,12 +222,12 @@
 <code>docs/package-placement-whitepaper.md</code>: a comprehensive account of which packages belong in the Dockerfile versus <code>renv.lock</code> versus <code>DESCRIPTION</code>.</li>
 </ul></div>
 <div class="section level3">
-<h3 id="changed-1">Changed<a class="anchor" aria-label="anchor" href="#changed-1"></a></h3>
+<h3 id="changed-3">Changed<a class="anchor" aria-label="anchor" href="#changed-3"></a></h3>
 <ul><li><p>Profile <code>analysis</code> renamed to <code>tidyverse</code>. <code>analysis</code> is retained as a deprecated alias.</p></li>
 <li><p><code>zzc init</code> identity step no longer silently re-prompts only when fields are absent. When name and email are already saved, it displays the stored identity and offers an optional update, pre-filling each prompt with the current value so a bare Enter keeps it. Because <code>zzc init</code> is run for every new repository, the default is to keep existing values (no prompt churn); only an explicit confirmation walks the fields.</p></li>
 </ul></div>
 <div class="section level3">
-<h3 id="fixed-4">Fixed<a class="anchor" aria-label="anchor" href="#fixed-4"></a></h3>
+<h3 id="fixed-5">Fixed<a class="anchor" aria-label="anchor" href="#fixed-5"></a></h3>
 <ul><li>
 <code>config_set KEY VALUE --local</code> (and <code>zzc init</code>, which uses it to record the archetype) no longer seeds a freshly created project <code>zzcollab.yaml</code> with an empty <code>docker.default_profile: ""</code> stub. The placeholder served no purpose — the loader skips empty values and the real key is written immediately after — but persisted as a meaningless override. The creation template now matches the one used by the interactive project prompt (header only).</li>
 <li>
@@ -188,14 +252,14 @@
 <code>.zzcollab-state</code>: a generator-written provenance record, emitted by both the Dockerfile generator and <code>zzc init</code>.</li>
 </ul></div>
 <div class="section level3">
-<h3 id="changed-2">Changed<a class="anchor" aria-label="anchor" href="#changed-2"></a></h3>
+<h3 id="changed-4">Changed<a class="anchor" aria-label="anchor" href="#changed-4"></a></h3>
 <ul><li>The <code>Dockerfile</code>, <code>.Rprofile</code>, and the CI workflows (<code>r-package.yml</code>, <code>render-report.yml</code>) self-adapt to artifact presence: install from <code>renv.lock</code> when present, otherwise from <code>DESCRIPTION</code>; the render and check workflows fall back to a host environment when no <code>Dockerfile</code> is present.</li>
 <li>The renv and Docker features toggle symmetrically. <code>zzc renv</code> / <code>zzc rm renv</code> and <code>zzc docker</code> / <code>zzc rm docker</code> regenerate the dependent files and reuse the remembered base image and R version from <code>.zzcollab-state</code>.</li>
 <li>
 <code>zzc doctor</code> is toggle-aware: <code>renv.lock</code> and <code>Dockerfile</code> are reported as on/off features rather than required files, and <code>doctor --fix</code> back-fills a missing <code>.zzcollab-state</code> from artifact presence for repositories created before the record existed.</li>
 </ul></div>
 <div class="section level3">
-<h3 id="fixed-5">Fixed<a class="anchor" aria-label="anchor" href="#fixed-5"></a></h3>
+<h3 id="fixed-6">Fixed<a class="anchor" aria-label="anchor" href="#fixed-6"></a></h3>
 <ul><li>
 <code>zzc renv</code> returned a spurious non-zero exit (an unconditional config prompt under <code>set -e</code>) and left the <code>.Rprofile</code> version stamp unsubstituted.</li>
 <li>The shell test runner aborted silently on the first failing test; it now reports every result.</li>
