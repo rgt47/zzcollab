@@ -34,6 +34,45 @@ is_rocker_base_image() {
     esac
 }
 
+# rocker_base_codename BASE_IMAGE R_VERSION
+# Print the Ubuntu codename whose rocker binaries suit BASE_IMAGE, or nothing
+# when the base is not rocker or rocker-derived. A rocker/* name is trusted
+# and mapped from the R version. Any other image (a team image built on
+# rocker, say) is probed: it counts as rocker-derived when it carries
+# /rocker_scripts, which every rocker-versioned2 image ships and a derived
+# image inherits. Labels are not used, because build pipelines commonly
+# overwrite org.opencontainers.image.*. The codename is read from the
+# image's own /etc/os-release, so the binaries match the distribution the
+# image actually runs. The probe needs the image locally (generate_dockerfile
+# pulls it first to resolve the digest). Returns 0 with the codename for a
+# rocker or rocker-derived base, 1 for an image probed and found non-rocker,
+# and 2 when the probe could not run (no runtime, or no local image).
+rocker_base_codename() {
+    local base_image="$1" r_version="${2:-}"
+    if is_rocker_base_image "$base_image"; then
+        get_ubuntu_codename "$r_version"
+        return 0
+    fi
+    local runtime="${CONFIG_DOCKER_RUNTIME:-docker}"
+    [[ "$runtime" == "apptainer" ]] && runtime="docker"
+    command -v "$runtime" > /dev/null 2>&1 || return 2
+    local ref="${base_image}:${r_version}" out
+    # shellcheck disable=SC2016  # expanded inside the container, not here
+    local script='if [ -d /rocker_scripts ] && [ -r /etc/os-release ]; then . /etc/os-release; echo "$VERSION_CODENAME"; fi'
+    # amd64 first, the platform resolve_image_digest pulled; then the native
+    # platform, for a team image built locally on an arm64 host.
+    if ! out=$("$runtime" run --rm --pull=never --platform linux/amd64 \
+            --entrypoint sh "$ref" -c "$script" 2> /dev/null); then
+        out=$("$runtime" run --rm --pull=never \
+            --entrypoint sh "$ref" -c "$script" 2> /dev/null) || return 2
+    fi
+    if [[ "$out" =~ ^[a-z]+$ ]]; then
+        echo "$out"
+        return 0
+    fi
+    return 1
+}
+
 # Resolve whether this project needs a PDF toolchain. Precedence mirrors
 # base-image resolution: an explicit config value wins, then the value
 # remembered from the last generation, then a default derived from the
@@ -67,8 +106,15 @@ ZZCOLLAB_QUARTO_VERSION="${ZZCOLLAB_QUARTO_VERSION:-1.6.43}"
 # that already provides it. Guards use 'if ...; then ...; fi', never
 # 'A || B && C', which would run C even when A succeeds.
 generate_tools_install() {
-    local base_image="$1"
+    local base_image="$1" base_rocker="${2:-}"
     local cmds=""
+
+    # BASE_ROCKER (true/false) is what generate_dockerfile detected, which
+    # covers rocker-derived images; called without it, fall back to the name.
+    if [[ -z "$base_rocker" ]]; then
+        base_rocker=false
+        is_rocker_base_image "$base_image" && base_rocker=true
+    fi
 
     load_config 2>/dev/null || true
 
@@ -83,7 +129,7 @@ generate_tools_install() {
     # Generation can only see the image name, so it warns; the build-time
     # check is authoritative (a derived image may still carry the script).
     if [[ "$needs_pdf" == "true" ]]; then
-        if ! is_rocker_base_image "$base_image"; then
+        if [[ "$base_rocker" != "true" ]]; then
             log_warn "PDF output requires a rocker base image (rocker/tidyverse recommended); '$base_image' will fail at build time unless it is derived from a rocker image"
         fi
         local pdf_check=''
@@ -191,7 +237,7 @@ RUN pkgs=''; \\
         [[ -n "$pkgs" ]] && pkgs="${pkgs}, "
         pkgs="${pkgs}'styler', 'lintr'"
     fi
-    if [[ -n "$pkgs" ]] && ! is_rocker_base_image "$base_image"; then
+    if [[ -n "$pkgs" && "$base_rocker" != "true" ]]; then
         # Off rocker these packages compile from source; their dependencies
         # xml2 and fs need these headers, which rocker's binaries do not.
         cmds+="# Build headers for the R dev tooling below (non-rocker base: source
@@ -1049,13 +1095,11 @@ generate_dockerfile() {
         deps_comment="Packages: ${r_packages[*]}"
     fi
 
-    local tools_install
-    tools_install=$(generate_tools_install "$base_image")
-    log_info "  Tools: pandoc, languageserver, yaml (as needed)"
-
     # Resolve the base-image digest for content-addressed pinning (R-2).
     # Without a digest the FROM line falls back to a mutable tag, and the
     # project looks pinned when it is not. Stop unless the user opted in.
+    # Resolved before the tool layers because the pull it does also lets
+    # rocker_base_codename probe the image for rocker ancestry.
     local image_digest
     image_digest=$(resolve_image_digest "${base_image}:${r_version}")
     if [[ -z "$image_digest" ]]; then
@@ -1069,9 +1113,26 @@ generate_dockerfile() {
         log_warn "tooling.lock records base_image_digest: null; 'zzc verify' will warn until the digest is pinned."
     fi
 
+    # The outcome for a non-rocker/* name decides between binaries and a
+    # much slower source build, so it is shown at every verbosity.
+    local rocker_codename="" base_rocker=false probe_rc=0
+    rocker_codename=$(rocker_base_codename "$base_image" "$r_version") || probe_rc=$?
+    [[ -n "$rocker_codename" ]] && base_rocker=true
+    if ! is_rocker_base_image "$base_image"; then
+        case "$probe_rc" in
+            0) echo "  ${base_image} is rocker-derived (Ubuntu ${rocker_codename}): R packages install as prebuilt binaries" >&2 ;;
+            1) echo "  ${base_image} is not rocker-derived (no /rocker_scripts): R packages build from source" >&2 ;;
+            *) log_warn "Could not inspect ${base_image}:${r_version} (no container runtime or no local image); treating it as non-rocker, so R packages build from source" ;;
+        esac
+    fi
+
+    local tools_install
+    tools_install=$(generate_tools_install "$base_image" "$base_rocker")
+    log_info "  Tools: pandoc, languageserver, yaml (as needed)"
+
     generate_dockerfile_inline "$base_image" "$r_version" \
         "$system_deps_install" "$tools_install" \
-        "$deps_comment" "$image_digest"
+        "$deps_comment" "$image_digest" "$rocker_codename"
 
     # Write a tooling lockfile recording the pinned tool versions (R-5).
     write_tooling_lock "$r_version" "$image_digest"
@@ -1187,24 +1248,42 @@ get_ubuntu_codename() {
 generate_dockerfile_inline() {
     local base_image="$1" r_version="$2" system_deps_install="$3"
     local tools_install="$4" deps_comment="$5" image_digest="${6:-}"
-    local ubuntu_codename ppm_snapshot ppm_url from_spec
-    ubuntu_codename="$(get_ubuntu_codename "$r_version")"
+    local rocker_codename="${7:-}"
+    local ppm_snapshot ppm_url from_spec
+    # ROCKER_CODENAME comes from rocker_base_codename (rocker or
+    # rocker-derived base); called without it, fall back to the name.
+    if [[ -z "$rocker_codename" ]] && is_rocker_base_image "$base_image"; then
+        rocker_codename="$(get_ubuntu_codename "$r_version")"
+    fi
     ppm_snapshot="${PPM_SNAPSHOT:-$(date -d '1 day ago' +%Y-%m-%d 2>/dev/null || date -v-1d +%Y-%m-%d)}"
-    # Binary URLs are keyed to rocker's Ubuntu release for this R version
-    # (get_ubuntu_codename). Any other base may run a different distribution,
+    # Binary URLs are keyed to the Ubuntu release of a rocker or
+    # rocker-derived base (rocker_base_codename). Any other base may run a different distribution,
     # where those binaries can fail to load, so it gets the same dated
     # snapshot as source packages: slower to install, always correct.
     # renv rewrites a PPM URL into a binary URL for the distribution it
     # detects, which fails for one PPM does not build for (e.g. Debian
     # testing in r-base), so that rewriting is turned off for source URLs.
-    local source_env=""
-    if is_rocker_base_image "$base_image"; then
-        ppm_url="https://packagemanager.posit.co/cran/__linux__/${ubuntu_codename}/${ppm_snapshot}"
+    local source_env="" derived_guard=""
+    if [[ -n "$rocker_codename" ]]; then
+        ppm_url="https://packagemanager.posit.co/cran/__linux__/${rocker_codename}/${ppm_snapshot}"
+        if ! is_rocker_base_image "$base_image"; then
+            derived_guard="# ${base_image} was detected as rocker-derived (Ubuntu ${rocker_codename})
+# when this file was generated, so R packages install as rocker binaries.
+# Fail at once if the image no longer matches (an unpinned tag that moved).
+RUN if [ ! -d /rocker_scripts ]; then \\
+      echo 'ERROR: base image is no longer rocker-derived (no /rocker_scripts); regenerate with: zzc docker' >&2; exit 1; \\
+    fi; \\
+    . /etc/os-release; \\
+    if [ \"\$VERSION_CODENAME\" != '${rocker_codename}' ]; then \\
+      echo \"ERROR: base image runs Ubuntu \$VERSION_CODENAME, not ${rocker_codename}; regenerate with: zzc docker\" >&2; exit 1; \\
+    fi
+
+"
+        fi
     else
         ppm_url="https://packagemanager.posit.co/cran/${ppm_snapshot}"
         source_env="    RENV_CONFIG_PPM_ENABLED=FALSE \\
 "
-        log_info "Non-rocker base '$base_image': R packages install from source (PPM snapshot ${ppm_snapshot})"
     fi
 
     # Pin the FROM line to a content-addressed digest when available (R-2).
@@ -1311,7 +1390,7 @@ ${source_env}    ZZCOLLAB_CONTAINER=true \\
     ZZCOLLAB_AUTO_RESTORE=false \\
     XDG_CACHE_HOME=/tmp
 
-${system_deps_install}
+${derived_guard}${system_deps_install}
 
 # Configure R to use the dated Posit Package Manager snapshot. The site
 # profile is located with 'R RHOME' rather than rocker's fixed

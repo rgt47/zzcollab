@@ -608,6 +608,60 @@ test_digest_resolution_uses_configured_runtime() {
   rm -f "$calls"
 }
 
+# generate_dockerfile wires the probe in: the image is pulled first, probed
+# without pulling again, and its own codename (jammy here, not the noble the
+# R version maps to) chooses the binary repository. $1 is the reply of the
+# stubbed probe ('jammy', '' for a plain image, or 'fail' for no image).
+_generate_with_probe() {
+  CALLS="$2" PROBE="$1" bash -c '
+    source "$ZZCOLLAB_LIB_DIR/constants.sh"
+    source "$ZZCOLLAB_LIB_DIR/core.sh"
+    for m in config.sh status.sh docker.sh; do source "$ZZCOLLAB_MODULES_DIR/$m"; done
+    docker() {
+      echo "docker $*" >> "$CALLS"
+      case "$1" in
+        pull) return 0 ;;
+        inspect) echo "docker.io/myorg/r-team@sha256:feed"; return 0 ;;
+        run) [[ "$PROBE" == fail ]] && return 125; [[ -n "$PROBE" ]] && echo "$PROBE"; return 0 ;;
+      esac
+    }
+    export VERBOSITY_LEVEL=0 BASE_IMAGE=myorg/r-team R_VERSION=4.6.0 ZZCOLLAB_NO_BUILD=true
+    generate_dockerfile > /dev/null 2>&1 || echo "rc=$?"
+    cat Dockerfile 2> /dev/null || true
+  '
+}
+
+test_generate_dockerfile_probes_rocker_derived_base() {
+  setup_test
+  printf '{"R":{"Version":"4.6.0"},"Packages":{}}\n' > renv.lock
+  printf 'Package: genfx\nVersion: 0.1.0\n' > DESCRIPTION
+  local out calls
+  calls="$TEST_TEMP_DIR/calls.log"
+
+  out=$(_generate_with_probe jammy "$calls")
+  assert_true "grep -q 'cran/__linux__/jammy/' <<< \"\$out\"" \
+    "the probed codename, not the R-version map, picks the binaries"
+  assert_false "grep -q 'libuv1-dev' <<< \"\$out\"" \
+    "no build headers for a rocker-derived base"
+  assert_true "grep -q '^docker run .*--pull=never.* myorg/r-team:4.6.0' '$calls'" \
+    "the probe runs the pulled image without pulling again"
+  assert_true "awk '/^docker pull/{p=NR} /^docker run/{r=NR} END{exit !(p && r && p < r)}' '$calls'" \
+    "the image is pulled before it is probed"
+
+  rm -f "$calls" Dockerfile
+  out=$(_generate_with_probe "" "$calls")
+  assert_true "grep -q 'RENV_CONFIG_PPM_ENABLED=FALSE' <<< \"\$out\"" \
+    "an image without /rocker_scripts builds from source"
+
+  rm -f "$calls" Dockerfile
+  out=$(_generate_with_probe fail "$calls")
+  assert_true "grep -q 'RENV_CONFIG_PPM_ENABLED=FALSE' <<< \"\$out\"" \
+    "an image that cannot be probed builds from source"
+  assert_equals "2" "$(grep -c '^docker run' "$calls")" \
+    "a failed amd64 probe is retried on the native platform"
+  teardown_test
+}
+
 test_dockerfile_pins_blas_threads() {
   setup_test
   printf '{"R":{"Version":"4.5.0"},"Packages":{}}\n' > renv.lock
@@ -703,6 +757,77 @@ EOF
     return 1
   fi
   teardown_test
+}
+
+##############################################################################
+# TEST: rocker-derived bases (team images built on rocker) get rocker binaries
+##############################################################################
+
+# A stub container runtime that prints $1 for any command, standing in for a
+# probe of an image's /rocker_scripts and /etc/os-release.
+_stub_runtime() {
+  local dir="$1" reply="$2"
+  mkdir -p "$dir"
+  printf '#!/bin/sh\necho "%s"\n' "$reply" > "$dir/docker"
+  chmod +x "$dir/docker"
+}
+
+test_rocker_base_codename_by_name_and_probe() {
+  setup_test
+  assert_equals "noble" "$(rocker_base_codename rocker/r-ver 4.6.0)" \
+    "a rocker/* name maps from the R version without a probe"
+  assert_equals "" \
+    "$(CONFIG_DOCKER_RUNTIME=zzc-no-such-runtime rocker_base_codename myorg/r-team 4.6.0)" \
+    "no runtime: a non-rocker name is treated as non-rocker"
+  _stub_runtime "$TEST_TEMP_DIR/rocker" "jammy"
+  assert_equals "jammy" \
+    "$(PATH="$TEST_TEMP_DIR/rocker:$PATH" CONFIG_DOCKER_RUNTIME=docker rocker_base_codename myorg/r-team 4.6.0)" \
+    "a probed rocker-derived image reports its own Ubuntu codename"
+  _stub_runtime "$TEST_TEMP_DIR/plain" ""
+  assert_equals "" \
+    "$(PATH="$TEST_TEMP_DIR/plain:$PATH" CONFIG_DOCKER_RUNTIME=docker rocker_base_codename library/r-base 4.6.0)" \
+    "an image without /rocker_scripts is not rocker-derived"
+  teardown_test
+}
+
+test_rocker_derived_dockerfile_uses_binaries_and_guard() {
+  setup_test
+  cd "$TEST_TEMP_DIR"
+  ZZCOLLAB_TEMPLATE_VERSION=test PPM_SNAPSHOT=2026-01-01 generate_dockerfile_inline \
+    "myorg/r-team" "4.6.0" "" "" "" "" "jammy" > /dev/null 2>&1
+  assert_true "grep -q 'cran/__linux__/jammy/2026-01-01' Dockerfile" \
+    "a rocker-derived base gets the binary repository for its codename"
+  assert_false "grep -q 'RENV_CONFIG_PPM_ENABLED=FALSE' Dockerfile" \
+    "a rocker-derived base keeps renv's binary handling"
+  assert_true "grep -q '/rocker_scripts' Dockerfile" \
+    "a rocker-derived base gets a build-time ancestry guard"
+  assert_true "grep -qF \"!= 'jammy'\" Dockerfile" \
+    "the guard checks the detected codename"
+  teardown_test
+}
+
+test_non_rocker_dockerfile_stays_source_without_codename() {
+  setup_test
+  cd "$TEST_TEMP_DIR"
+  ZZCOLLAB_TEMPLATE_VERSION=test PPM_SNAPSHOT=2026-01-01 generate_dockerfile_inline \
+    "library/r-base" "4.6.0" "" "" "" "" > /dev/null 2>&1
+  assert_true "grep -q 'packagemanager.posit.co/cran/2026-01-01' Dockerfile" \
+    "a non-rocker base gets the source snapshot"
+  assert_true "grep -q 'RENV_CONFIG_PPM_ENABLED=FALSE' Dockerfile" \
+    "a non-rocker base turns off renv's binary rewriting"
+  assert_false "grep -q '/rocker_scripts' Dockerfile" \
+    "no ancestry guard for a non-rocker base"
+  teardown_test
+}
+
+test_tools_install_no_headers_for_rocker_derived() {
+  local out
+  out=$(CONFIG_PDF=false generate_tools_install "myorg/r-team" true 2>/dev/null)
+  assert_false "grep -q libuv1-dev <<< \"\$out\"" \
+    "a rocker-derived base installs binaries, so needs no build headers"
+  out=$(CONFIG_PDF=false generate_tools_install "myorg/r-team" false 2>/dev/null)
+  assert_output_contains "$out" "libuv1-dev" \
+    "a non-rocker base still gets build headers"
 }
 
 ##############################################################################

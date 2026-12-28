@@ -553,6 +553,12 @@ does not ship a Dockerfile for this) and use it in projects:
 zzcollab docker --base-image myorg/r-base
 ```
 
+zzcollab tags the base with the project's R version, so the image must
+publish a tag such as `myorg/r-base:4.6.0`. An image built on a rocker
+image (one that keeps `/rocker_scripts`) is detected when the
+Dockerfile is generated and installs R packages as rocker's prebuilt
+binaries; any other image compiles them from source.
+
 ## Security Considerations
 
 **IMPORTANT**: ZZCOLLAB containers are designed for local development and research environments, not production deployment.
