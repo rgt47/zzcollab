@@ -1124,11 +1124,13 @@ resolve_image_digest() {
 # Package Manager binary repository. The boundaries fall inside minor
 # releases, so the patch level matters. Source: the FROM line of each
 # dockerfiles/r-ver_<version>.Dockerfile in rocker-org/rocker-versioned2
-# (checked 2026-10-11):
+# (checked 2026-12-28):
 #   4.0.0 - 4.2.1  ubuntu:focal (20.04)
 #   4.2.2 - 4.4.1  ubuntu:jammy (22.04)
 #   4.4.2 - 4.6.1  ubuntu:noble (24.04)
-# Versions after 4.6.1 (and unparseable input) default to noble.
+#   4.6.2          ubuntu:resolute (26.04)
+# Versions after 4.6.2 default to resolute. Unparseable input defaults to
+# noble, the base of the default R version.
 get_ubuntu_codename() {
     local r_version="$1"
     local major minor patch
@@ -1143,8 +1145,10 @@ get_ubuntu_codename() {
         echo "focal"
     elif (( n < 40402 )); then
         echo "jammy"
-    else
+    elif (( n < 40602 )); then
         echo "noble"
+    else
+        echo "resolute"
     fi
 }
 
