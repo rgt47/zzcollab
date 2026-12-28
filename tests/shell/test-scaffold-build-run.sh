@@ -32,16 +32,30 @@ _docker_available() {
     command -v docker > /dev/null 2>&1 && docker ps > /dev/null 2>&1
 }
 
+# A skip is reported as SKIPPED, not passed. Where Docker is expected (CI
+# sets ZZCOLLAB_REQUIRE_DOCKER_TESTS=1), a missing daemon is a failure, so
+# these tests cannot vanish silently.
 _skip_if_no_docker() {
     if [[ "${SKIP_DOCKER_TESTS:-}" == "1" ]]; then
         echo "SKIP: SKIP_DOCKER_TESTS=1"
         return 1
     fi
     if ! _docker_available; then
-        echo "SKIP: Docker not available"
+        if [[ "${ZZCOLLAB_REQUIRE_DOCKER_TESTS:-}" == "1" ]]; then
+            echo "FAIL: Docker required (ZZCOLLAB_REQUIRE_DOCKER_TESTS=1) but not available"
+        else
+            echo "SKIP: Docker not available"
+        fi
         return 1
     fi
     return 0
+}
+
+# zzc derives the project name from the directory, and the mktemp directory
+# (tmp.XXXXXXXXXX) contains a period, which is not a valid project name.
+_enter_project_dir() {
+    mkdir -p "$TEST_TEMP_DIR/e2e_proj"
+    cd "$TEST_TEMP_DIR/e2e_proj"
 }
 
 ##############################################################################
@@ -52,7 +66,7 @@ test_scaffold_build_and_run_r() {
     _skip_if_no_docker || return 0
 
     setup_test
-    cd "$TEST_TEMP_DIR"
+    _enter_project_dir
 
     # --- 1. Scaffold with author identity pre-set ---
     ZZCOLLAB_ACCEPT_DEFAULTS=true \
@@ -178,7 +192,7 @@ test_scaffold_produces_citation_and_devcontainer() {
     _skip_if_no_docker || return 0
 
     setup_test
-    cd "$TEST_TEMP_DIR"
+    _enter_project_dir
 
     ZZCOLLAB_ACCEPT_DEFAULTS=true \
     ZZCOLLAB_NO_BUILD=true \

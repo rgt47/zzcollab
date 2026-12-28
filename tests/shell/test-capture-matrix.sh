@@ -368,10 +368,84 @@ test_toggle_code_quality() {
 ##############################################################################
 
 # Run zzc toggle with the given newline-separated answers; echo its exit code.
+# An L3 stamp certifies a pinned environment that was rebuilt and tested.
+# Removing that environment must withdraw the claim, and status must never
+# report L3 on top of a level below L2.
+test_l3_withdrawn_when_environment_removed() {
+    setup_test
+    _seed_config
+    cd proj
+    _zzc init --force || { echo "FAIL: init"; teardown_test; return 1; }
+    _zzc renv || { echo "FAIL: renv"; teardown_test; return 1; }
+    _zzc docker --profile analysis || { echo "FAIL: docker"; teardown_test; return 1; }
+    echo "verified=2026-01-01T00:00:00Z" >> .zzcollab-state
+    assert_equals "L3" "$(_status_level)" "L3: a stamped L2 workspace reports L3"
+
+    _zzc rm docker
+    assert_equals "L1" "$(_status_level)" "L3: rm docker withdraws L3"
+    assert_false "grep -q '^verified=' .zzcollab-state" "L3: rm docker clears the stamp"
+
+    # A stamp left below L2 (an older zzcollab, or a hand-deleted Dockerfile)
+    # is not reported as L3 either.
+    echo "verified=2026-01-01T00:00:00Z" >> .zzcollab-state
+    assert_equals "L1" "$(_status_level)" "L3: a stale stamp below L2 is not L3"
+
+    teardown_test
+}
+
+# Piped answers for the wizard's non-tty fallback, in its prompt order
+# (run_feature_wizard in modules/toggle.sh): backend, forge, then one on/off
+# prompt per feature. Init mode asks for the archetype first and adds the git
+# prompt after validate-fix; global mode has no confirm step. A prompt not
+# named gets an empty line, which keeps its default, so a test names only the
+# answers it cares about and a new prompt needs one edit here.
+#   _wizard_answers toggle data=on code-quality=on confirm=y
+_WIZARD_PROMPTS=(backend forge docker ci data code-quality tests cloud
+    languageserver validate-strict validate-fix)
+_wizard_answers() {
+    local mode="$1"; shift
+    local -a order=("${_WIZARD_PROMPTS[@]}")
+    case "$mode" in
+        init)   order=(archetype "${order[@]}" git confirm) ;;
+        toggle) order+=(confirm) ;;
+        global) ;;
+        *) echo "FAIL: _wizard_answers: unknown mode '$mode'" >&2; return 1 ;;
+    esac
+    local kv key val known
+    for kv in "$@"; do
+        known=false
+        for key in "${order[@]}"; do
+            [[ "${kv%%=*}" == "$key" ]] && known=true
+        done
+        [[ "$known" == true ]] \
+            || { echo "FAIL: _wizard_answers: no '${kv%%=*}' prompt in $mode mode" >&2; return 1; }
+    done
+    for key in "${order[@]}"; do
+        val=""
+        for kv in "$@"; do
+            [[ "${kv%%=*}" == "$key" ]] && val="${kv#*=}"
+        done
+        printf '%s\n' "$val"
+    done
+}
+
+# Run 'zzc toggle' with the named answers; echoes its exit status.
 _toggle_with() {
-    printf '%b' "$1" | ZZCOLLAB_NO_BUILD=true bash "$ZZCOLLAB_SH" toggle \
-        > /dev/null 2>&1
+    _wizard_answers toggle "$@" \
+        | ZZCOLLAB_NO_BUILD=true bash "$ZZCOLLAB_SH" toggle > /dev/null 2>&1
     echo $?
+}
+
+# Run 'zzc toggle --global' (from the current directory) with the answers.
+_toggle_global_with() {
+    _wizard_answers global "$@" \
+        | ZZCOLLAB_NO_BUILD=true bash "$ZZCOLLAB_SH" toggle --global > /dev/null 2>&1
+}
+
+# Run an interactive 'zzc init --force' with the named answers.
+_init_wizard_with() {
+    _wizard_answers init "$@" \
+        | ZZCOLLAB_NO_BUILD=true bash "$ZZCOLLAB_SH" init --force > /dev/null 2>&1
 }
 
 test_toggle_noop_makes_no_changes() {
@@ -380,9 +454,9 @@ test_toggle_noop_makes_no_changes() {
     cd proj
     _zzc init --force || { echo "FAIL: init"; teardown_test; return 1; }
 
-    # Keep every feature (empty answers default to current); no confirm reached.
-    # 7 prompts (backend, docker, ci, data, code-quality, tests, cloud), all kept.
-    assert_equals "0" "$(_toggle_with '\n\n\n\n\n\n\n')" "toggle: no-op exits 0"
+    # Keep every prompt at its default; with nothing to change, the confirm
+    # step is never reached.
+    assert_equals "0" "$(_toggle_with)" "toggle: no-op exits 0"
     assert_false "[[ -f data-manifest.sha256 ]]"  "toggle: no-op created no manifest"
     assert_false "[[ -f .pre-commit-config.yaml ]]" "toggle: no-op installed no pre-commit"
 
@@ -396,9 +470,7 @@ test_toggle_enables_features() {
     _zzc init --force || { echo "FAIL: init"; teardown_test; return 1; }
     echo "immutable row" > analysis/data/raw_data/d.csv
 
-    # backend keep, docker keep, ci keep, data ON, code-quality ON,
-    # tests keep, cloud keep, validate-strict keep, validate-fix keep, confirm y.
-    _toggle_with '\n\n\non\non\n\n\n\n\ny\n' > /dev/null
+    _toggle_with data=on code-quality=on confirm=y > /dev/null
 
     assert_file_exists "data-manifest.sha256"   "toggle: enabled data integrity"
     assert_file_exists ".pre-commit-config.yaml" "toggle: enabled code quality"
@@ -414,9 +486,7 @@ test_toggle_enables_tests_and_cloud() {
     # init scaffolds both; start from off so the enable is observable.
     rm -rf inst/tinytest tests/tinytest.R .devcontainer .binder
 
-    # keep backend/docker/ci/data/code-quality, enable tests + cloud, keep both
-    # validate options, confirm y.
-    _toggle_with '\n\n\n\n\non\non\n\n\ny\n' > /dev/null
+    _toggle_with tests=on cloud=on confirm=y > /dev/null
 
     assert_dir_exists  "inst/tinytest"                   "toggle: enabled unit tests"
     assert_file_exists ".devcontainer/devcontainer.json" "toggle: enabled cloud launch"
@@ -475,12 +545,9 @@ test_init_wizard_recommends_renv_docker() {
     setup_test
     _seed_config
     cd proj
-    # Interactive (no ACCEPT_DEFAULTS), no build. First line answers the
-    # archetype prompt (empty -> analysis); then 9 checklist prompts kept at
-    # their defaults (backend=renv, docker=on recommended, validate-strict on /
-    # validate-fix off) + confirm y.
-    printf '\n\n\n\n\n\n\n\n\n\ny\n' \
-        | ZZCOLLAB_NO_BUILD=true bash "$ZZCOLLAB_SH" init --force > /dev/null 2>&1
+    # Interactive (no ACCEPT_DEFAULTS), no build: every prompt kept at its
+    # default (archetype analysis, backend renv, Docker on), confirm y.
+    _init_wizard_with confirm=y
 
     assert_file_exists "renv.lock"  "init wizard: recommended renv enabled"
     assert_file_exists "Dockerfile" "init wizard: recommended Docker enabled"
@@ -505,10 +572,9 @@ test_coupling_render_scaffolds_report() {
     find analysis -name 'report.Rmd' -delete 2>/dev/null
     assert_false "[[ -n \"\$(find analysis -name report.Rmd)\" ]]" "coupling: no report to start"
 
-    # backend keep, forge keep, docker keep, ci ON, data/code-quality/tests/
-    # cloud/languageserver/validate-strict/validate-fix keep, confirm y,
-    # scaffold-report y.
-    printf '\n\n\non\n\n\n\n\n\n\n\ny\ny\n' \
+    # CI on and confirm, then answer y to the scaffold-report prompt that
+    # follows the confirm.
+    { _wizard_answers toggle ci=on confirm=y; printf 'y\n'; } \
         | ZZCOLLAB_NO_BUILD=true bash "$ZZCOLLAB_SH" toggle > /dev/null 2>&1
 
     assert_file_exists "analysis/report/report.Rmd" "coupling: report scaffolded on CI enable"
@@ -528,8 +594,8 @@ test_coupling_renv_docker_nudge() {
     _zzc init --force || { echo "FAIL: init"; teardown_test; return 1; }
 
     local out
-    # backend renv, docker off, rest keep, decline the confirm (no changes).
-    out=$(printf 'renv\noff\n\n\n\n\n\nn\n' \
+    # backend renv, docker off, decline the confirm (no changes).
+    out=$(_wizard_answers toggle backend=renv docker=off confirm=n \
         | ZZCOLLAB_NO_BUILD=true bash "$ZZCOLLAB_SH" toggle 2>&1)
     echo "$out" | grep -q "renv pins packages" \
         || { echo "FAIL: renv/Docker nudge not shown"; teardown_test; return 1; }
@@ -546,10 +612,7 @@ test_toggle_global_writes_config() {
     setup_test
     _seed_config
     # global mode needs no workspace; run from the temp root.
-    # 7 prompts: backend renv, docker off, ci keep, data ON, code-quality keep,
-    # tests keep, cloud keep (no confirm step in global mode).
-    printf 'renv\noff\n\non\n\n\n' \
-        | ZZCOLLAB_NO_BUILD=true bash "$ZZCOLLAB_SH" toggle --global > /dev/null 2>&1
+    _toggle_global_with backend=renv docker=off data=on
 
     assert_equals "off" "$(bash "$ZZCOLLAB_SH" config get features-docker 2>/dev/null)" \
         "global: docker default saved"
@@ -563,14 +626,12 @@ test_toggle_global_affects_init() {
     setup_test
     _seed_config
     # Set the global Docker default off, keep the rest at recommendation.
-    printf '\noff\n\n\n\n\n' \
-        | ZZCOLLAB_NO_BUILD=true bash "$ZZCOLLAB_SH" toggle --global > /dev/null 2>&1
+    _toggle_global_with docker=off
 
     cd proj
-    # Interactive init: archetype prompt (empty -> analysis), then the wizard
-    # accepting defaults (renv recommended on, Docker now off from global).
-    printf '\n\n\n\n\n\n\n\n\n\ny\n' \
-        | ZZCOLLAB_NO_BUILD=true bash "$ZZCOLLAB_SH" init --force > /dev/null 2>&1
+    # Interactive init accepting defaults (renv recommended on, Docker now off
+    # from the global default).
+    _init_wizard_with confirm=y
 
     assert_file_exists "renv.lock"            "global->init: renv still recommended"
     assert_false "[[ -f Dockerfile ]]"        "global->init: Docker default off honoured"
@@ -621,9 +682,7 @@ test_toggle_backend_renv_to_nix() {
     _zzc init --force || { echo "FAIL: init"; teardown_test; return 1; }
     _zzc renv || { echo "FAIL: renv"; teardown_test; return 1; }
 
-    # backend nix, then 6 feature prompts kept, confirm y.
-    printf 'nix\n\n\n\n\n\n\n\n\ny\n' \
-        | ZZCOLLAB_NO_BUILD=true bash "$ZZCOLLAB_SH" toggle > /dev/null 2>&1
+    _toggle_with backend=nix confirm=y > /dev/null
 
     assert_file_exists "flake.nix"        "toggle: switched to nix"
     assert_false "[[ -f renv.lock ]]"     "toggle: renv removed (backends exclusive)"
@@ -794,7 +853,10 @@ test_archetype_blog_layout() {
     _seed_config
     ( cd proj && _zzc init --force --archetype blog ) \
         || { echo "FAIL: init blog"; teardown_test; return 1; }
-    assert_file_exists "proj/analysis/posts/first-post.Rmd" "blog: posts/ layout scaffolded"
+    # A blog workspace is a single-post compendium: the post is
+    # analysis/report/index.qmd, surfaced at the root through a symlink.
+    assert_file_exists "proj/analysis/report/index.qmd" "blog: post scaffolded"
+    assert_true "[[ -L proj/index.qmd ]]" "blog: post surfaced at the root"
     teardown_test
 }
 
@@ -802,14 +864,15 @@ test_archetype_interactive_prompt() {
     setup_test
     _seed_config
     cd proj
-    # Not accept-defaults, so the archetype prompt fires. Answer 'blog', then
-    # step through the init feature wizard (7 prompts kept) and decline the
-    # confirm so no features change.
-    printf 'blog\n\n\n\n\n\n\n\nn\n' \
-        | ZZCOLLAB_NO_BUILD=true bash "$ZZCOLLAB_SH" init --force > /dev/null 2>&1
+    # Not accept-defaults, so the archetype prompt fires. Answer 'blog' and
+    # decline the feature confirm so no features change.
+    _init_wizard_with archetype=blog confirm=n
 
     assert_equals "blog" "$(_state_get archetype)" "interactive: archetype from prompt"
-    assert_file_exists "analysis/posts/first-post.Rmd" "interactive: blog layout applied"
+    # analysis also scaffolds analysis/report/index.qmd; only blog surfaces it
+    # at the root and installs blog-render.yml.
+    assert_true "[[ -L index.qmd ]]" "interactive: blog layout applied"
+    assert_file_exists ".github/workflows/blog-render.yml" "interactive: blog render workflow"
 
     teardown_test
 }
@@ -851,7 +914,7 @@ test_apptainer_makefile_wiring() {
 
     # run targets exec the SIF under the apptainer runtime
     make CONTAINER_RUNTIME=apptainer -n docker-document 2>/dev/null \
-        | grep -q 'apptainer exec env.sif' \
+        | grep -q 'apptainer exec .*env\.sif' \
         || { echo "FAIL: docker-document not via apptainer exec"; teardown_test; return 1; }
     # the SIF build target uses apptainer build
     make -n sif 2>/dev/null | grep -q 'apptainer build env.sif' \
@@ -889,10 +952,8 @@ test_toggle_validate_persists_project_local() {
     cd proj
     _zzc init --force || { echo "FAIL: init"; teardown_test; return 1; }
 
-    # keep the 7 feature prompts, then validate-strict OFF, validate-fix ON,
-    # confirm y. Config (not artifacts) so it persists to the project config.
-    printf '\n\n\n\n\n\n\noff\non\ny\n' \
-        | ZZCOLLAB_NO_BUILD=true bash "$ZZCOLLAB_SH" toggle > /dev/null 2>&1
+    # Config (not artifacts), so it persists to the project config.
+    _toggle_with validate-strict=off validate-fix=on confirm=y > /dev/null
 
     assert_equals "false" "$(bash "$ZZCOLLAB_SH" config get validate-strict 2>/dev/null)" \
         "toggle: validate-strict off persisted project-local"
@@ -905,9 +966,8 @@ test_toggle_validate_persists_project_local() {
 test_toggle_validate_global_persists_user_level() {
     setup_test
     _seed_config
-    # global mode, no workspace: keep features, validate-strict keep, fix ON.
-    printf '\n\n\n\n\n\n\n\non\n' \
-        | ZZCOLLAB_NO_BUILD=true bash "$ZZCOLLAB_SH" toggle --global > /dev/null 2>&1
+    # global mode, no workspace.
+    _toggle_global_with validate-fix=on
 
     assert_equals "true" "$(bash "$ZZCOLLAB_SH" config get validate-fix 2>/dev/null)" \
         "global: validate-fix default saved user-level"
