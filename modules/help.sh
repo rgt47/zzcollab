@@ -24,16 +24,18 @@ zzcollab - reproducible research compendium framework.
 Creates R package projects with Docker, renv, and CI/CD.
 
 Commands:
-  init [--force] [--archetype A] [--bare]
-                        Create compendium structure (archetype: manuscript|
-                        analysis|book|package|simulation|blog; default analysis).
-                        --bare omits the R-package skeleton (R/, tests/,
-                        DESCRIPTION, NAMESPACE) for a prose-only compendium.
-  tidyverse | minimal | rstudio | publishing
-                        Quickstart: init + renv + docker (new project only;
-                        switch an existing one with 'docker --profile NAME')
-                        ('analysis' is a deprecated alias; it warns and will
-                        be removed in the next release)
+  init [--force] [--type T] [--base B] [--bare]
+                        Create compendium structure (type: analysis|
+                        manuscript|book|package|simulation|blog; default
+                        analysis). --bare omits the R-package skeleton (R/,
+                        tests/, DESCRIPTION, NAMESPACE) for a prose-only
+                        compendium.
+  analysis | manuscript | book | package | simulation | blog [--base B]
+                        Quickstart a project of that type: init + renv +
+                        docker (new project only)
+  tidyverse | minimal | rstudio [--type T]
+                        Quickstart on that base (new project only; switch an
+                        existing one with 'docker --base NAME')
   docker [--build]      Generate/build the Docker image
   renv                  Create or update renv.lock
   nix                   Create flake.nix (Nix backend, alternative to renv)
@@ -58,7 +60,7 @@ Commands:
   uninstall [--force]   Remove the zzcollab scaffold from this directory
   help <topic>          Show detailed help for a topic
 
-Topics: docker, profiles, config
+Topics: docker, profiles (bases and types), config
 
 Daily workflow:
   mkdir myproject && cd myproject
@@ -94,7 +96,7 @@ show_help_next_steps() {
     cat << 'EOF'
 NEXT STEPS
 
-After zzc init / zzc <profile>:
+After zzc init / zzc <type> / zzc <base>:
 
   1. Build the image:        make docker-build
   2. Enter the container:    make r        (or: make docker-rstudio)
@@ -119,9 +121,11 @@ DOCKER
 
   zzc docker                  Generate Dockerfile (interactive)
   zzc docker --build          Generate and build the image
-  zzc docker --profile NAME   Use a specific profile
-  zzc docker --base IMG       Switch base image (updates state + Dockerfile atomically)
+  zzc docker --base BASE      Switch base: a shortcut (minimal, tidyverse,
+                              rstudio) or an untagged image; updates state +
+                              Dockerfile atomically
   zzc docker --base-image IMG Alias for --base
+  zzc docker --profile NAME   Deprecated spelling of --base NAME
   zzc docker --no-renv        Install from DESCRIPTION (no renv.lock)
   zzc docker render           Render analysis/report/index.qmd (or report.Rmd) to PDF
   zzc docker render FILE      Render a specific .qmd/.Rmd file instead
@@ -143,24 +147,34 @@ EOF
 
 show_help_profiles() {
     cat << 'EOF'
-PROFILES
+BASES AND TYPES
 
-  minimal     Base R, command-line only          (~650MB)
-  tidyverse   Tidyverse data analysis            (~1.2GB)  [recommended]
-  rstudio     RStudio Server                     (~980MB)
-  publishing  Manuscript rendering (LaTeX)       (~4.2GB)
+A project has a base (the Docker image it builds on) and a type (the
+scaffold and render setup). Each is also a bare command.
 
-  'analysis' is a deprecated alias for tidyverse; it warns and will be
-  removed in the next release.
+Bases:
+  minimal     rocker/r-ver: base R, command-line only    (~650MB)
+  tidyverse   rocker/tidyverse                           (~1.2GB)  [default]
+  rstudio     rocker/rstudio: RStudio Server             (~980MB)
+  Any other image: --base IMAGE (untagged; zzcollab adds the R version).
 
-  zzc <profile>          New project: init + renv + docker
-  zzc docker --profile NAME
-                         Existing project: switch profile, regenerate Dockerfile
-  zzc list profiles      Show profiles with base images and sizes
+Types:
+  analysis    Quarto analysis (HTML)                     [default]
+  manuscript  R Markdown manuscript (PDF)
+  book        Quarto book (PDF)
+  package     R package, no report
+  simulation  Simulation study script
+  blog        Quarto blog post (HTML)
+
+  zzc <type> [--base B]  New project of that type: init + renv + docker
+  zzc <base> [--type T]  New project on that base
+  zzc docker --base B    Existing project: switch base, regenerate Dockerfile
+  zzc list profiles      Show bases with images and sizes
   zzc list libs          Show system library bundles
   zzc list pkgs          Show R package bundles
 
-Profiles are defined in templates/bundles.yaml.
+PDF output adds a TeX layer at build time; it needs a rocker base.
+Bases are defined in templates/bundles.yaml.
 EOF
 }
 
@@ -179,7 +193,7 @@ Files (project overrides user):
   ./zzcollab.yaml           project overrides (commit to version control)
 
 Keys: author-name, author-email, author-orcid, author-affiliation,
-      github-account, dockerhub-account, profile-name, r-version,
+      github-account, dockerhub-account, base, type, r-version,
       license-type, forge, gitlab-account, gitlab-host
 EOF
 }

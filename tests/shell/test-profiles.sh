@@ -114,7 +114,8 @@ test_profile_base_image_without_yq() {
   done
   for p in minimal:rocker/r-ver tidyverse:rocker/tidyverse \
            analysis:rocker/tidyverse rstudio:rocker/rstudio \
-           publishing:rocker/verse bogus:rocker/tidyverse; do
+           publishing:rocker/tidyverse bogus:rocker/tidyverse \
+           rocker/verse:rocker/verse; do
     got=$(PATH="$bin" get_profile_base_image "${p%%:*}" 2>/dev/null)
     assert_equals "${p#*:}" "$got" "no yq: profile ${p%%:*}"
   done

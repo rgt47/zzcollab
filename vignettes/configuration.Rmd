@@ -369,7 +369,7 @@ zzc config set dockerhub-account myteam
 zzc minimal             # ~650MB, essential dev tools, rocker/r-ver
 zzc tidyverse           # ~1.2GB, tidyverse ecosystem, rocker/tidyverse
 zzc rstudio             # ~980MB, RStudio Server, rocker/rstudio
-zzc publishing          # ~4.2GB, manuscript rendering, rocker/verse
+zzc manuscript          # PDF manuscript type, rocker/tidyverse + TeX
 
 # For Shiny, Bioconductor, geospatial, or other domains: build on a
 # custom base image and add packages via renv
