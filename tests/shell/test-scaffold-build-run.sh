@@ -52,7 +52,10 @@ test_scaffold_build_and_run_r() {
     _skip_if_no_docker || return 0
 
     setup_test
-    cd "$TEST_TEMP_DIR"
+    # The project is named after its directory, and mktemp's 'tmp.XXXX' is not
+    # a valid project name.
+    mkdir "$TEST_TEMP_DIR/scaffoldtest"
+    cd "$TEST_TEMP_DIR/scaffoldtest"
 
     # --- 1. Scaffold with author identity pre-set ---
     ZZCOLLAB_ACCEPT_DEFAULTS=true \
@@ -178,7 +181,10 @@ test_scaffold_produces_citation_and_devcontainer() {
     _skip_if_no_docker || return 0
 
     setup_test
-    cd "$TEST_TEMP_DIR"
+    # The project is named after its directory, and mktemp's 'tmp.XXXX' is not
+    # a valid project name.
+    mkdir "$TEST_TEMP_DIR/scaffoldtest"
+    cd "$TEST_TEMP_DIR/scaffoldtest"
 
     ZZCOLLAB_ACCEPT_DEFAULTS=true \
     ZZCOLLAB_NO_BUILD=true \

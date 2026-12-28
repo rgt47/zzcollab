@@ -20,6 +20,9 @@ jobs:
       uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
 
     - name: Run shell test suite
+      # Naming bash turns on pipefail, which the default shell does not. Without
+      # it, tee's exit status hides a failing suite.
+      shell: bash
       run: |
         # run_all_tests.sh auto-discovers and runs every tests/shell/test-*.sh.
         # Capture the output once (pipefail makes the step fail if the suite

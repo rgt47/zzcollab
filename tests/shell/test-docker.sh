@@ -87,11 +87,14 @@ test_tools_install_always_has_languageserver() {
     "should always install languageserver"
 }
 
-test_tools_install_always_has_yaml() {
+# Project packages are restored from renv.lock, not installed with the tools.
+test_tools_install_leaves_project_packages_to_renv() {
   local result
   result=$(generate_tools_install "rocker/r-ver:4.4.0")
-  assert_output_contains "$result" "yaml" \
-    "should always install yaml package"
+  if [[ "$result" == *"'yaml'"* || "$result" == *"'here'"* ]]; then
+    echo "FAIL: tools install should not include project packages" >&2
+    return 1
+  fi
 }
 
 test_tools_install_analysis_no_tinytex() {
