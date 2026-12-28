@@ -105,3 +105,4 @@
 ^pkgdown_site$
 ^cran-comments\.md$
 ^LICENSE\.md$
+^paper$
