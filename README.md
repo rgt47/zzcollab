@@ -229,12 +229,13 @@ zzcollab provides several Docker profiles optimized for different research needs
 | `minimal` | rocker/r-ver | ~650 MB | Lightweight, CI/CD |
 | `tidyverse` | rocker/tidyverse | ~1.2 GB | Data analysis with tidyverse |
 | `rstudio` | rocker/rstudio | ~980 MB | RStudio Server development |
-| `publishing` | rocker/verse | ~4.2 GB | Manuscript rendering (PDF-adaptive, pre-baked LaTeX) |
 
-The `tidyverse` profile was formerly named `analysis`; `analysis` is retained
-as a deprecated alias. The `publishing` profile renders PDF by default when a
-LaTeX toolchain is present and falls back to HTML otherwise; its LaTeX package
-closure is pre-baked into the image, so PDF rendering needs no runtime install.
+Each profile is a base shortcut: `zzcollab tidyverse`, or `--base tidyverse`
+on `zzcollab init` and `zzcollab docker`. `--base` also takes any other
+untagged image. The project type is the other choice: `zzcollab manuscript`,
+or `--type manuscript` (types: analysis, manuscript, book, package,
+simulation, blog). A type that renders PDF (manuscript, book) adds a TeX layer
+at build time, so no separate publishing profile is needed; it was removed.
 
 For other specialized needs (Shiny, machine learning), start from one of
 these profiles and add packages inside the container with

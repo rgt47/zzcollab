@@ -313,6 +313,7 @@ defaults.skip_confirmation      CONFIG_SKIP_CONFIRMATION
 defaults.with_examples          CONFIG_WITH_EXAMPLES
 defaults.languageserver         CONFIG_LANGUAGESERVER
 defaults.archetype              CONFIG_ARCHETYPE
+defaults.type                   CONFIG_ARCHETYPE
 defaults.pdf                    CONFIG_PDF
 validate.strict                 CONFIG_VALIDATE_STRICT
 validate.fix                    CONFIG_VALIDATE_FIX
@@ -361,6 +362,8 @@ remote.blocked_paths            CONFIG_REMOTE_BLOCKED_PATHS
 # derivation, so e.g. 'github_account' writes to github.account (the canonical
 # path) rather than the legacy load-only defaults.github_account.
 _CONFIG_ALIASES="
+base              docker.default_profile
+archetype         defaults.type
 profile_name      docker.default_profile
 profile           docker.default_profile
 docker_account    defaults.dockerhub_account
@@ -561,21 +564,34 @@ EOF
                     log_error "Invalid value (expected positive integer): $value"
                     return 1
                 } ;;
-            profile_name|profile)
-                # 'analysis' accepted as a deprecated alias for 'tidyverse'.
-                case "$value" in
-                    analysis)
-                        log_warn "'analysis' is a deprecated alias for the 'tidyverse' profile and will be removed in the next release; use 'tidyverse'. (The 'analysis' archetype, zzc init --archetype analysis, is unaffected.)" ;;
-                    minimal|tidyverse|rstudio|publishing) ;;
-                    *) log_error "Unknown profile: $value (valid: minimal, tidyverse, rstudio, publishing)"
-                       return 1 ;;
-                esac ;;
-            archetype)
-                case "$value" in
-                    manuscript|analysis|book|package|simulation|blog) ;;
-                    *) log_error "Unknown archetype: $value (valid: manuscript, analysis, book, package, simulation, blog)"
-                       return 1 ;;
-                esac ;;
+            base|profile_name|profile)
+                # 'profile' and 'profile_name' are the old names of 'base'.
+                # 'analysis' stays accepted there as the old alias for
+                # 'tidyverse'; as a 'base' it is a project type.
+                [[ "$key" != base ]] && \
+                    log_warn "'$key' is deprecated; use 'base' (zzc config set base $value)"
+                if [[ "$value" == analysis && "$key" != base ]]; then
+                    log_warn "'analysis' is a deprecated alias for 'tidyverse'; use 'tidyverse'"
+                elif [[ "$value" == */* ]]; then
+                    if [[ "$value" == *@* || "${value##*/}" == *:* ]]; then
+                        log_error "Give the base image without a tag or digest (got '$value'); zzcollab adds the R version tag and pins the digest"
+                        return 1
+                    fi
+                    validate_base_image "$value" || return 1
+                elif [[ "$value" == publishing ]]; then
+                    _publishing_removed_error
+                    return 1
+                elif ! is_base_shortcut "$value"; then
+                    log_error "Unknown base: $value (shortcuts: ${ZZCOLLAB_BASE_SHORTCUTS// /, }; or an image such as rocker/r-ver; a Docker Hub official image as library/NAME)"
+                    return 1
+                fi ;;
+            type|archetype)
+                [[ "$key" == archetype ]] && \
+                    log_warn "'archetype' is deprecated; use 'type' (zzc config set type $value)"
+                if ! is_project_type "$value"; then
+                    log_error "Unknown type: $value (valid: ${ZZCOLLAB_PROJECT_TYPES// /, })"
+                    return 1
+                fi ;;
             docker_runtime)
                 case "$value" in
                     docker|podman|apptainer) ;;
@@ -638,7 +654,17 @@ config_get() {
     }
 
     if [[ "$local_only" == "true" ]]; then
-        yaml_get "$CONFIG_PROJECT" "$yaml_path"
+        [[ -f "$CONFIG_PROJECT" ]] || return 1
+        local _v
+        _v=$(yaml_get "$CONFIG_PROJECT" "$yaml_path" 2>/dev/null || true)
+        # defaults.archetype is the pre-0.5 path of defaults.type; a project
+        # written before the rename still answers 'config get type'.
+        if [[ -z "$_v" || "$_v" == null ]] && [[ "$yaml_path" == defaults.type ]]; then
+            _v=$(yaml_get "$CONFIG_PROJECT" defaults.archetype 2>/dev/null || true)
+        fi
+        [[ "$_v" == null ]] && _v=""
+        printf '%s
+' "$_v"
     else
         load_config
         # Read the merged value by mapping the YAML path to its CONFIG_ var, so

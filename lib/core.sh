@@ -41,6 +41,54 @@ else
 fi
 
 #=============================================================================
+# PROJECT TYPES AND BASE SHORTCUTS
+#=============================================================================
+
+# Project types (the scaffolding axis, formerly called archetypes) and base
+# shortcuts (the profiles in templates/bundles.yaml). Each name is also a bare
+# command ('zzc manuscript', 'zzc rstudio'), so both sets share one namespace
+# with the subcommands; tests/shell/test-bare-commands.sh keeps them disjoint
+# and in step with bundles.yaml and the dispatcher. Defined here rather than
+# in constants.sh because every module, and doctor.sh, loads core.sh.
+ZZCOLLAB_PROJECT_TYPES="analysis manuscript book package simulation blog"
+ZZCOLLAB_BASE_SHORTCUTS="minimal tidyverse rstudio"
+
+# is_project_type NAME: succeed when NAME is a project type.
+is_project_type() {
+    [[ -n "${1:-}" ]] || return 1
+    case " $ZZCOLLAB_PROJECT_TYPES " in
+        *" $1 "*) return 0 ;;
+    esac
+    return 1
+}
+
+# is_base_shortcut NAME: succeed when NAME is a base shortcut (minimal, ...).
+is_base_shortcut() {
+    [[ -n "${1:-}" ]] || return 1
+    case " $ZZCOLLAB_BASE_SHORTCUTS " in
+        *" $1 "*) return 0 ;;
+    esac
+    return 1
+}
+
+# strip_image_tag REF: drop a ':tag' from the last path component. Only the
+# last component is examined, so a registry port (localhost:5000/img) is kept.
+strip_image_tag() {
+    local ref="$1"
+    if [[ "${ref##*/}" == *:* ]]; then
+        echo "${ref%:*}"
+    else
+        echo "$ref"
+    fi
+}
+
+_publishing_removed_error() {
+    log_error "The 'publishing' base was removed: rocker/tidyverse renders PDF once the project needs it, through a TeX layer added at build time."
+    echo "  For a PDF project: zzc manuscript (or --type manuscript), or zzc config set-local pdf true" >&2
+    echo "  To keep rocker/verse anyway: --base rocker/verse" >&2
+}
+
+#=============================================================================
 # LOGGING AND OUTPUT FUNCTIONS
 #=============================================================================
 

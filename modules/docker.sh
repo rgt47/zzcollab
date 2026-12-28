@@ -665,7 +665,7 @@ prompt_new_workspace_setup() {
     zzc_read -r -p "Save as defaults? [Y/n]: " save_config
     # shellcheck disable=SC2154  # save_config set by zzc_read
     if [[ ! "$save_config" =~ ^[Nn]$ ]]; then
-        config_set "profile-name" "$selected_profile" >&2
+        config_set "base" "$selected_profile" >&2
         config_set "r-version" "$selected_version" >&2
         [[ -n "$github_account" ]] && config_set "github-account" "$github_account" >&2
         [[ -n "$dockerhub_account" ]] && config_set "dockerhub-account" "$dockerhub_account" >&2

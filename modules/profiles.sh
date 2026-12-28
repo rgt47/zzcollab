@@ -259,15 +259,64 @@ get_package_build_deps() {
 #=============================================================================
 # Profile lookup from bundles.yaml
 
+# resolve_base_arg VALUE
+# Resolve a user-typed --base value to an untagged image name on stdout. A
+# shortcut (minimal, tidyverse, rstudio) resolves through bundles.yaml; any
+# other value is an image reference, including a Docker Hub official image
+# given by its bare name (r-base). A tag is dropped with a warning,
+# because zzcollab tags the base with the project's R version; a digest is
+# rejected, because zzcollab resolves and pins the digest itself.
+resolve_base_arg() {
+    local value="${1:-}"
+    if [[ -z "$value" ]]; then
+        log_error "--base requires an image or one of: ${ZZCOLLAB_BASE_SHORTCUTS// /, }"
+        return 1
+    fi
+    if [[ "$value" == publishing ]]; then
+        _publishing_removed_error
+        return 1
+    fi
+    if is_base_shortcut "$value"; then
+        get_profile_base_image "$value"
+        return $?
+    fi
+    if is_project_type "$value"; then
+        log_error "'$value' is a project type, not a base image; use --type $value"
+        return 1
+    fi
+    if [[ "$value" == *@* ]]; then
+        log_error "--base takes an image name without a digest (got '$value'); zzcollab resolves and pins the digest itself"
+        return 1
+    fi
+    validate_base_image "$value" || return 1
+    local stripped
+    stripped=$(strip_image_tag "$value")
+    if [[ "$stripped" != "$value" ]]; then
+        log_warn "Ignoring the tag in '$value': zzcollab tags the base with the project's R version (zzc config set r-version X.Y.Z)"
+    fi
+    echo "$stripped"
+}
+
+# get_profile_base_image NAME
+# Resolve a configured base to an image. NAME is a shortcut from bundles.yaml
+# or, since 'base' may hold an image reference, an image (returned untagged).
 get_profile_base_image() {
     local profile="$1"
+    if [[ "$profile" == */* ]]; then
+        strip_image_tag "$profile"
+        return 0
+    fi
     # Deprecated alias: the 'analysis' profile was renamed to 'tidyverse' to
     # avoid colliding with the 'analysis' research archetype. Accept the old
     # name so existing configs and scripts keep resolving to rocker/tidyverse.
     [[ "$profile" == "analysis" ]] && profile="tidyverse"
-    local bundles_file="${ZZCOLLAB_TEMPLATES_DIR:-$HOME/.zzcollab/templates}/bundles.yaml"
-
     local default_base="${ZZCOLLAB_DEFAULT_BASE_IMAGE:-rocker/tidyverse}"
+    if [[ "$profile" == "publishing" ]]; then
+        log_warn "The 'publishing' base was removed; using $default_base (PDF comes from the project type or pdf: true). Set another with: zzc config set-local base NAME"
+        echo "$default_base"
+        return 0
+    fi
+    local bundles_file="${ZZCOLLAB_TEMPLATES_DIR:-$HOME/.zzcollab/templates}/bundles.yaml"
 
     if [[ ! -f "$bundles_file" ]]; then
         log_warn "Profile definitions not found ($bundles_file); using $default_base"

@@ -8,6 +8,51 @@ archived in `CHANGELOG-2.x.md`.
 
 ## Unreleased
 
+### Changed
+
+- **Project type and base replace archetype and profile.** A project
+  has a type (`analysis`, `manuscript`, `book`, `package`,
+  `simulation`, `blog`) and a base (the shortcuts `minimal`,
+  `tidyverse`, `rstudio`, or any untagged image). Both are bare
+  commands: `zzc manuscript` creates a manuscript on the default
+  `rocker/tidyverse` base, and `zzc rstudio` an analysis project on
+  `rocker/rstudio`. Each takes the other as one flag
+  (`zzc manuscript --base rstudio`, `zzc rstudio --type simulation`);
+  two bare names together, or any other flag, are rejected before
+  anything is written. `zzc init` takes `--type` and `--base`;
+  `zzc docker` takes `--base`. A type command in an existing
+  project of another type is refused rather than reshaping it.
+- **`zzc analysis` is the analysis type.** It was a deprecated alias
+  for the tidyverse profile; it now creates an analysis-type project,
+  which uses the same `rocker/tidyverse` base by default.
+- **`--base` drops a tag and rejects a digest.** zzcollab tags the
+  base with the project's R version and pins the digest itself, so
+  `--base rocker/tidyverse:4.6.0` previously produced
+  `rocker/tidyverse:4.6.0:4.6.0`. The tag is now dropped with a
+  warning; a registry port (`localhost:5000/img`) is kept.
+- **Config keys `type` and `base`.** `zzc config set type` writes
+  `defaults.type`; a project config that still has
+  `defaults.archetype` is read as before, and `type` wins when both
+  are present. `.zzcollab-state` records `type=` and keeps writing
+  `archetype=` for older readers.
+
+### Deprecated
+
+- `--archetype` (use `--type`), `--profile` and `-r` (use
+  `--base`), and the config keys `archetype`, `profile` and
+  `profile_name` (use `type` and `base`). Each still works and
+  warns when typed; existing configs are read without a warning.
+
+### Removed
+
+- **The `publishing` profile (`rocker/verse`).** A project that
+  renders PDF gets a TeX layer at build time on any rocker base, so a
+  separate base is not needed. `zzc publishing`, `--base publishing`
+  and `zzc config set base publishing` fail with directions. A
+  project config that still names `publishing` builds on
+  `rocker/tidyverse` with a warning; a project whose state records
+  `rocker/verse` keeps it, and `--base rocker/verse` still works.
+
 ### Fixed
 
 - **Non-rocker base images build.** The generated Dockerfile wrote to
