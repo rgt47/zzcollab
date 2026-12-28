@@ -28,7 +28,7 @@ jobs:
         run: |
           # Create a minimal Dockerfile for security scanning using public base
           cat > Dockerfile.security-test << 'EOF'
-          FROM rocker/r-ver:4.4.0
+          FROM rocker/r-ver:4.6.2
           LABEL maintainer="zzcollab"
           RUN apt-get update && apt-get install -y --no-install-recommends \
               git curl && \
