@@ -105,6 +105,24 @@ test_matrix_L0_locatable() {
     teardown_test
 }
 
+# Posit publishes a day's snapshot only after that day, so pinning today's date
+# gives an image whose package installs all return 404. The one-step profile
+# command runs init and docker in one process, where init's date is inherited.
+test_one_step_scaffold_pins_a_published_snapshot() {
+    setup_test
+    _seed_config
+    cd proj
+    local today
+    today=$(date +%Y-%m-%d)
+    ZZCOLLAB_ALLOW_UNPINNED=true _zzc minimal --yes --no-build \
+        || { echo "FAIL: minimal exited non-zero"; teardown_test; return 1; }
+
+    assert_false "grep -q '/$today' renv.lock"  "one-step: renv.lock pins an earlier day"
+    assert_false "grep -q '/$today' Dockerfile" "one-step: Dockerfile pins an earlier day"
+
+    teardown_test
+}
+
 ##############################################################################
 # Cell: on / off -> L1 (init + zzc renv, no Docker)
 ##############################################################################
