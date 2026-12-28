@@ -27,8 +27,8 @@ environments, automated CI/CD workflows, and team collaboration tools.
 - **Team collaboration** with shared base images
 - **R package interface** for integration with R workflows
 - **Advanced configuration system** with user/project-level settings
-- **Four Docker profiles**: minimal, tidyverse (formerly `analysis`, alias
-  kept), rstudio, publishing
+- **Project types and bases**: types analysis, manuscript, book, package,
+  simulation, blog; bases minimal, tidyverse, rstudio, or any image
 - **Profile-based architecture**: Team lead selects Docker profile, members add packages as needed
 - **Automated CI/CD** workflows
 - **Analysis and reporting** tools
@@ -114,8 +114,7 @@ The **team lead** selects a Docker profile that defines the foundational environ
 - **Base R version** (e.g., R 4.4.0)
 - **System dependencies** (GDAL, PROJ, LaTeX, etc.)
 - **Pre-installed packages** (tidyverse, sf, etc.)
-- **Four profiles** available: minimal, tidyverse (formerly `analysis`, alias
-  kept), rstudio, publishing
+- **Three base shortcuts** available: minimal, tidyverse, rstudio
 
 **Key principle**: Once selected, the Docker profile is **fixed** for the team. Team members cannot change the base image to ensure consistent environments.
 
@@ -327,8 +326,8 @@ zzcollab config validate               # Validate YAML syntax
 
 `init_project()` creates the compendium in a new (or empty)
 `project_name` directory under the current working directory and
-accepts the same profiles as the CLI (`minimal`, `tidyverse`,
-`rstudio`, `publishing`, and the deprecated alias `analysis`).
+accepts the same base shortcuts as the CLI (`minimal`, `tidyverse`,
+`rstudio`, and the deprecated alias `analysis`).
 Current limitation of the R wrappers: `setup_project()` issues only
 `zzcollab docker`, so it does not initialize a new project by itself.
 
@@ -469,8 +468,11 @@ COMMANDS (can be combined):
   init, renv, docker, git, github, gitlab, push (alias: dockerhub)
   build, doctor, validate, config, list, help
 
-PROFILES (quickstart, or switch profile in an existing project):
-  minimal, tidyverse (alias: analysis), rstudio, publishing
+TYPES (quickstart a new project; add --base B):
+  analysis, manuscript, book, package, simulation, blog
+
+BASES (quickstart a new project; add --type T):
+  minimal, tidyverse, rstudio
 
 GLOBAL OPTIONS:
   -v, --verbose            More output
@@ -484,9 +486,11 @@ GLOBAL OPTIONS:
 
 PER-COMMAND OPTIONS:
   init:      --force                  Scaffold even if the directory is not empty
+             --type TYPE              Project type (default: analysis)
+             --base BASE              Base shortcut or untagged image
   docker:    -b, --build              Build image after generating
-             -r, --profile NAME       Select profile (tidyverse, minimal, ...)
-             --base-image IMG         Override base image (default: rocker/r-ver)
+             --base BASE              Base shortcut or untagged image
+                                      (default: rocker/tidyverse)
              --r-version VER          Pin R version
   push:      -t, --tag TAG            Image tag (default: latest); alias: dockerhub
   github:    --private | --public     Repo visibility (default: private)

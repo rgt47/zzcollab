@@ -262,12 +262,14 @@ get_package_build_deps() {
 # resolve_base_arg VALUE
 # Resolve a user-typed --base value to an untagged image name on stdout. A
 # shortcut (minimal, tidyverse, rstudio) resolves through bundles.yaml; any
-# other value is an image reference, including a Docker Hub official image
-# given by its bare name (r-base). A tag is dropped with a warning,
+# other value is an image reference; an official image is written
+# library/NAME, because a bare unknown name is more often a typo. With a
+# second argument (permissive, used by --base-image) a bare name is taken as
+# an image. A tag is dropped with a warning,
 # because zzcollab tags the base with the project's R version; a digest is
 # rejected, because zzcollab resolves and pins the digest itself.
 resolve_base_arg() {
-    local value="${1:-}"
+    local value="${1:-}" permissive="${2:-}"
     if [[ -z "$value" ]]; then
         log_error "--base requires an image or one of: ${ZZCOLLAB_BASE_SHORTCUTS// /, }"
         return 1
@@ -282,6 +284,14 @@ resolve_base_arg() {
     fi
     if is_project_type "$value"; then
         log_error "'$value' is a project type, not a base image; use --type $value"
+        return 1
+    fi
+    # A bare name that is not a shortcut is most likely a typo (tidyvrse).
+    # --base asks for the explicit library/NAME form of an official image;
+    # --base-image (permissive) takes the bare name as given.
+    if [[ -z "$permissive" && "$value" != */* && "$value" != *:* ]]; then
+        log_error "Unknown base '$value' (shortcuts: ${ZZCOLLAB_BASE_SHORTCUTS// /, })"
+        echo "  For a Docker Hub official image, use library/$value" >&2
         return 1
     fi
     if [[ "$value" == *@* ]]; then

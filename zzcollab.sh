@@ -466,7 +466,7 @@ cmd_docker() {
         case "$1" in
             --build|-b) build_image=true; shift ;;
             --r-version) r_version="$2"; shift 2 ;;
-            --base|--base-image)
+            --base)
                 # A shortcut (minimal, tidyverse, rstudio) is recorded by
                 # name like the old --profile; an image is used as given.
                 if is_base_shortcut "${2:-}"; then
@@ -474,6 +474,9 @@ cmd_docker() {
                 else
                     base_image=$(resolve_base_arg "${2:-}") || exit 1
                 fi
+                shift 2 ;;
+            --base-image)
+                base_image=$(resolve_base_arg "${2:-}" permissive) || exit 1
                 shift 2 ;;
             --profile|-r)
                 log_warn "--profile is deprecated; use --base"
@@ -2289,12 +2292,27 @@ _quickstart_existing_project() {
         fi
     fi
 
+    # The base this project builds on: the one remembered in the state
+    # record (what 'zzc docker' reuses), else the Dockerfile's FROM line,
+    # else the project config.
     local current_base current_image=""
     current_base=$(config_get base true 2>/dev/null || true)
-    [[ -n "$current_base" ]] && current_image=$(get_profile_base_image "$current_base" 2>/dev/null)
+    current_image=$(_zzc_state_get base_image .)
+    if [[ -z "$current_image" ]]; then
+        current_image=$(_zzc_base_from_dockerfile .)
+        current_image="${current_image%@*}"
+    fi
+    if [[ -n "$current_image" ]]; then
+        current_image=$(strip_image_tag "$current_image")
+        [[ -z "$current_base" ]] && current_base="$current_image"
+    elif [[ -n "$current_base" ]]; then
+        current_image=$(get_profile_base_image "$current_base" 2>/dev/null)
+    fi
 
     if [[ -n "$base_spec" && -n "$current_image" && "$current_image" != "$base_image" ]]; then
-        log_error "This project is configured with the base '$current_base' ($current_image)."
+        local _shown="$current_base"
+        [[ "$current_base" != "$current_image" ]] && _shown="$current_base ($current_image)"
+        log_error "This project is configured with the base '$_shown'."
         echo "  To switch it to '$base_spec':  zzcollab docker --base $base_spec" >&2
         echo "  (That regenerates the Dockerfile only; your .Rprofile and Makefile are left untouched.)" >&2
         return 1
@@ -2426,7 +2444,11 @@ cmd_quickstart() {
     log_info "Step 1/3: Creating project structure..."
     PKG_NAME=$(validate_package_name)
     export PKG_NAME
+    # The workflow set (zzc_workflow_archetype, github.sh) reads the type from
+    # ZZCOLLAB_ARCHETYPE / CONFIG_ARCHETYPE, so set all three before setup.
     export ARCHETYPE="$type"
+    export ZZCOLLAB_ARCHETYPE="$type"
+    CONFIG_ARCHETYPE="$type"
     setup_project_safe || return 1
     log_success "Project structure created"
 

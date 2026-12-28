@@ -634,7 +634,7 @@ EOF
     # C-2: profile_name must write to both YAML paths to keep the loader and
     # the alias table in sync.
     if [[ "$yaml_path" == "docker.default_profile" ]]; then
-        _set_profile_name_yaml "$file" "$value" && log_success "Set profile_name = $value"
+        _set_profile_name_yaml "$file" "$value" && log_success "Set base = $value"
     else
         yaml_set "$file" "$yaml_path" "$value" && log_success "Set $yaml_path = $value"
     fi

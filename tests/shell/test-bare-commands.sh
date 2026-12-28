@@ -178,6 +178,65 @@ test_type_command_in_existing_project() {
     teardown_test
 }
 
+test_base_command_in_project_without_config_base() {
+    # A project made by 'init' + 'docker' records its base only in the state
+    # record and the Dockerfile; a different base command must not report
+    # success while the Dockerfile stays on the old base.
+    setup_test
+    _seed
+    cd proj
+    _zzc init --force > /dev/null 2>&1 || true
+    _zzc docker > /dev/null 2>&1 || true
+    local rc=0 out
+    out=$(_zzc rstudio 2>&1) || rc=$?
+    assert_equals "1" "$rc" "a different base is refused"
+    assert_true "grep -q 'zzcollab docker --base rstudio' <<< \"\$out\"" "points to docker --base"
+    assert_equals "rocker/tidyverse:4.6.0" "$(_from)" "Dockerfile unchanged"
+    rc=0
+    _zzc tidyverse > /dev/null 2>&1 || rc=$?
+    assert_equals "0" "$rc" "the same base is a no-op success"
+    teardown_test
+}
+
+test_type_command_gets_the_type_workflows() {
+    # zzc book and zzc blog must install the same workflow set as
+    # 'init --type' (render-book.yml, blog-render.yml), not the analysis set.
+    setup_test
+    _seed
+    local t
+    for t in book blog; do
+        mkdir "q-$t"
+        (cd "q-$t" && _zzc "$t" > /dev/null 2>&1 || true)
+    done
+    assert_file_exists "q-book/.github/workflows/render-book.yml" "book workflow"
+    assert_false "[[ -f q-book/.github/workflows/r-package.yml ]]" "book has no r-package.yml"
+    assert_file_exists "q-blog/.github/workflows/blog-render.yml" "blog workflow"
+    assert_false "[[ -f q-blog/.github/workflows/r-package.yml ]]" "blog has no r-package.yml"
+    teardown_test
+}
+
+test_base_typo_is_rejected() {
+    setup_test
+    _seed
+    cd proj
+    local rc=0 out
+    out=$(_zzc manuscript --base tidyvrse 2>&1) || rc=$?
+    assert_equals "2" "$rc" "unknown bare base exits 2"
+    assert_true "grep -q 'library/tidyvrse' <<< \"\$out\"" "official-image form suggested"
+    assert_false "[[ -f DESCRIPTION ]]" "nothing scaffolded"
+    teardown_test
+}
+
+test_init_base_carries_into_docker() {
+    setup_test
+    _seed
+    cd proj
+    _zzc init --force --base rstudio > /dev/null 2>&1 || true
+    _zzc docker > /dev/null 2>&1 || true
+    assert_equals "rocker/rstudio:4.6.0" "$(_from)" "init --base rstudio, then docker"
+    teardown_test
+}
+
 ##############################################################################
 # FLAGS AND OLD SPELLINGS
 ##############################################################################

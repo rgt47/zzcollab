@@ -450,11 +450,9 @@ zzc tidyverse
 # RStudio Server in the browser (~980MB)
 zzc rstudio
 
-# Publishing: manuscript rendering (~4.2GB, rocker/verse base image)
-# Renders PDF when a LaTeX toolchain is present, HTML otherwise
-# (capability-adaptive). The LaTeX closure is pre-baked into the image,
-# so PDF rendering needs no runtime install.
-zzc publishing
+# A PDF manuscript on rocker/tidyverse: the manuscript type adds a
+# TeX layer at build time
+zzc manuscript
 
 # Specialized domains (e.g. GIS, genomics) use a custom base image:
 zzcollab docker --base-image rocker/geospatial
