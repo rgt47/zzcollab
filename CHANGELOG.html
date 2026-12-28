@@ -61,6 +61,8 @@
 <strong><code>--base</code> drops a tag and rejects a digest.</strong> zzcollab tags the base with the project’s R version and pins the digest itself, so <code>--base rocker/tidyverse:4.6.0</code> previously produced <code>rocker/tidyverse:4.6.0:4.6.0</code>. The tag is now dropped with a warning; a registry port (<code>localhost:5000/img</code>) is kept.</li>
 <li>
 <strong>Config keys <code>type</code> and <code>base</code>.</strong> <code>zzc config set type</code> writes <code>defaults.type</code>; a project config that still has <code>defaults.archetype</code> is read as before, and <code>type</code> wins when both are present. <code>.zzcollab-state</code> records <code>type=</code> and keeps writing <code>archetype=</code> for older readers.</li>
+<li>
+<strong>Rocker-derived bases get rocker binaries.</strong> A base whose name is not <code>rocker/*</code>, such as a team image built on rocker, was treated as non-rocker and compiled every R package from source. Dockerfile generation now probes the pulled image: one that carries <code>/rocker_scripts</code> is rocker-derived, gets the Posit Package Manager binary repository for the Ubuntu release in its <code>/etc/os-release</code>, and needs no build headers. The Dockerfile records the detection in a first build step that fails at once if the image lacks <code>/rocker_scripts</code> or runs another release. Without a container runtime or a local copy of the image, the base is treated as non-rocker, as before. Generation reports which of the three it found for any base not named <code>rocker/*</code>.</li>
 </ul></div>
 <div class="section level3">
 <h3 id="deprecated">Deprecated<a class="anchor" aria-label="anchor" href="#deprecated"></a></h3>

@@ -35,6 +35,18 @@ is archived in `CHANGELOG-2.x.md`.
   is read as before, and `type` wins when both are present.
   `.zzcollab-state` records `type=` and keeps writing `archetype=` for
   older readers.
+- **Rocker-derived bases get rocker binaries.** A base whose name is not
+  `rocker/*`, such as a team image built on rocker, was treated as
+  non-rocker and compiled every R package from source. Dockerfile
+  generation now probes the pulled image: one that carries
+  `/rocker_scripts` is rocker-derived, gets the Posit Package Manager
+  binary repository for the Ubuntu release in its `/etc/os-release`, and
+  needs no build headers. The Dockerfile records the detection in a
+  first build step that fails at once if the image lacks
+  `/rocker_scripts` or runs another release. Without a container runtime
+  or a local copy of the image, the base is treated as non-rocker, as
+  before. Generation reports which of the three it found for any base
+  not named `rocker/*`.
 
 ### Deprecated
 

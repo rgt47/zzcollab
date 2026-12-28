@@ -668,6 +668,7 @@
 </h3>
 <p>An organization can build and push its own base image (the repository does not ship a Dockerfile for this) and use it in projects:</p>
 <div class="sourceCode" id="cb23"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb23-1"><a href="#cb23-1" tabindex="-1"></a><span class="ex">zzcollab</span> docker <span class="at">--base-image</span> myorg/r-base</span></code></pre></div>
+<p>zzcollab tags the base with the project’s R version, so the image must publish a tag such as <code>myorg/r-base:4.6.0</code>. An image built on a rocker image (one that keeps <code>/rocker_scripts</code>) is detected when the Dockerfile is generated and installs R packages as rocker’s prebuilt binaries; any other image compiles them from source.</p>
 </div>
 </div>
 <div class="section level2">
