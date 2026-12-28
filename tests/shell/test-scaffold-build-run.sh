@@ -100,10 +100,8 @@ test_scaffold_build_and_run_r() {
     docker build --platform linux/amd64 -t "$image_name" . \
         > "$TEST_TEMP_DIR/build.log" 2>&1 || {
         echo "FAIL: docker build exited non-zero" >&2
-        # The runner shows only lines containing 'FAIL:', and its grep stops at
-        # non-ASCII text such as renv's quotes.
-        tail -40 "$TEST_TEMP_DIR/build.log" \
-            | LC_ALL=C tr -cd '\11\12\40-\176' | sed 's/^/FAIL:   /' >&2
+        # run_all_tests.sh shows only lines containing 'FAIL:'.
+        tail -40 "$TEST_TEMP_DIR/build.log" | sed 's/^/FAIL:   /' >&2
         teardown_test
         return 1
     }
