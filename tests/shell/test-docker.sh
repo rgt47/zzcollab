@@ -831,6 +831,46 @@ test_tools_install_no_headers_for_rocker_derived() {
 }
 
 ##############################################################################
+# TEST: get_ubuntu_codename
+##############################################################################
+
+# Both sides of each boundary in the rocker/r-ver base images.
+CODENAME_CASES="4.2.1:focal 4.2.2:jammy 4.4.1:jammy 4.4.2:noble \
+4.6.0:noble 4.6.1:noble 4.6.2:resolute 4.7.0:resolute"
+
+test_ubuntu_codename_follows_rocker_base() {
+  local case version expected
+  for case in $CODENAME_CASES; do
+    version="${case%%:*}"
+    expected="${case##*:}"
+    assert_equals "$expected" "$(get_ubuntu_codename "$version")" \
+      "R $version should map to $expected" || return 1
+  done
+}
+
+test_ubuntu_codename_unparseable_input_is_noble() {
+  assert_equals "noble" "$(get_ubuntu_codename "latest")" \
+    "Unparseable input should map to the base of the default R version"
+}
+
+# check-binaries.py carries its own copy of the mapping, so the two can drift.
+test_check_binaries_agrees_with_ubuntu_codename() {
+  local script="$SCRIPT_DIR/../../templates/tools/check-binaries.py"
+  local case version expected actual
+  for case in $CODENAME_CASES; do
+    version="${case%%:*}"
+    expected="${case##*:}"
+    actual=$(python3 -c '
+import runpy, sys
+mod = runpy.run_path(sys.argv[1])
+print(mod["rocker_os_slug"](sys.argv[2])[0])
+' "$script" "$version")
+    assert_equals "$expected" "$actual" \
+      "check-binaries.py: R $version should map to $expected" || return 1
+  done
+}
+
+##############################################################################
 # RUN ALL TESTS
 ##############################################################################
 
