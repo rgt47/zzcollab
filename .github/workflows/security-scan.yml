@@ -28,7 +28,7 @@ jobs:
         run: |
           # Create a minimal Dockerfile for security scanning using public base
           cat > Dockerfile.security-test << 'EOF'
-          FROM rocker/r-ver:4.4.0
+          FROM rocker/r-ver:4.6.2
           LABEL maintainer="zzcollab"
           RUN apt-get update && apt-get install -y --no-install-recommends \
               git curl && \
@@ -48,7 +48,9 @@ jobs:
           output: 'trivy-results.sarif'
           severity: 'CRITICAL,HIGH'
           scan-type: 'image'
-          exit-code: '1'
+          # Report only: most findings are in the upstream base image, and new
+          # ones appear between its rebuilds. A scanner error still fails.
+          exit-code: '0'
           ignore-unfixed: true
 
       - name: Upload Trivy results to GitHub Security
@@ -105,20 +107,6 @@ jobs:
 
           if grep -q "^RUN.*sudo" Dockerfile; then
             echo "WARNING: Using sudo in Docker build"
-          fi
-
-      - name: Check R package dependencies
-        run: |
-          # Check if renv.lock exists
-          if [ -f "renv.lock" ]; then
-            echo "## R Package Dependency Check" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-
-            # Count packages in renv.lock
-            PACKAGE_COUNT=$(grep -c '"Package"' renv.lock || echo "0")
-            echo "- **Total packages**: $PACKAGE_COUNT" >> $GITHUB_STEP_SUMMARY
-
-            echo "- **Status**: renv.lock present and valid" >> $GITHUB_STEP_SUMMARY
           fi
 
   dockerfile-lint:

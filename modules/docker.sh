@@ -18,44 +18,59 @@ set -euo pipefail
 #=============================================================================
 # get_profile_base_image() is defined in profiles.sh (data-driven from
 # bundles.yaml). Do not redefine here.
-
-# Determine what tools are already in the base image
-get_base_image_tools() {
-    local base_image="$1"
-    local has_pandoc="false"
-
-    case "$base_image" in
-        *tidyverse*|*verse*|*rstudio*|*shiny*)
-            has_pandoc="true"
-            ;;
+#
+# What the base image already provides (pandoc, Quarto, TeX Live) is probed
+# inside the image at build time by the guarded RUN blocks that
+# generate_tools_install emits, not inferred from the image name. Name
+# matching was wrong for any base outside the rocker set and broke on
+# substrings ('tidyverse' contains 'verse'). The one name-based check left
+# is this advisory: PDF support relies on rocker's install_texlive.sh, which
+# only rocker images ship. The build-time guard is authoritative; this only
+# lets generation warn early.
+is_rocker_base_image() {
+    case "$1" in
+        rocker/*|docker.io/rocker/*) return 0 ;;
+        *) return 1 ;;
     esac
-
-    echo "$has_pandoc"
 }
 
-# Whether the base image already bakes in the Quarto CLI. Verified by running
-# `quarto --version` in each rocker/* base: tidyverse, verse, and rstudio all
-# ship it (1.9.37 as of writing); rocker/r-ver (the minimal profile) does not.
-# Mirrors get_base_image_tools's grouping today, but is kept separate since
-# pandoc and Quarto presence are unrelated facts about the upstream image and
-# could diverge in a future rocker release.
-# Whether the base image already ships a TeX Live distribution. Verified by
-# inspecting each rocker/* base: only verse has /usr/local/texlive, because
-# rocker runs install_texlive.sh when building it. tidyverse, rstudio and
-# r-ver ship the tinytex R package but no TeX tree for it to drive, so a
-# PDF render there fails at run time with 'No TeX installation was detected'.
-# The tidyverse arm must come first: 'tidyverse' contains the substring
-# 'verse', so a lone *verse* glob would match it and wrongly report true.
-get_base_image_has_texlive() {
-    local base_image="$1"
-    local has_texlive="false"
-
-    case "$base_image" in
-        *tidyverse*) has_texlive="false" ;;
-        *verse*)     has_texlive="true" ;;
-    esac
-
-    echo "$has_texlive"
+# rocker_base_codename BASE_IMAGE R_VERSION
+# Print the Ubuntu codename whose rocker binaries suit BASE_IMAGE, or nothing
+# when the base is not rocker or rocker-derived. A rocker/* name is trusted
+# and mapped from the R version. Any other image (a team image built on
+# rocker, say) is probed: it counts as rocker-derived when it carries
+# /rocker_scripts, which every rocker-versioned2 image ships and a derived
+# image inherits. Labels are not used, because build pipelines commonly
+# overwrite org.opencontainers.image.*. The codename is read from the
+# image's own /etc/os-release, so the binaries match the distribution the
+# image actually runs. The probe needs the image locally (generate_dockerfile
+# pulls it first to resolve the digest). Returns 0 with the codename for a
+# rocker or rocker-derived base, 1 for an image probed and found non-rocker,
+# and 2 when the probe could not run (no runtime, or no local image).
+rocker_base_codename() {
+    local base_image="$1" r_version="${2:-}"
+    if is_rocker_base_image "$base_image"; then
+        get_ubuntu_codename "$r_version"
+        return 0
+    fi
+    local runtime="${CONFIG_DOCKER_RUNTIME:-docker}"
+    [[ "$runtime" == "apptainer" ]] && runtime="docker"
+    command -v "$runtime" > /dev/null 2>&1 || return 2
+    local ref="${base_image}:${r_version}" out
+    # shellcheck disable=SC2016  # expanded inside the container, not here
+    local script='if [ -d /rocker_scripts ] && [ -r /etc/os-release ]; then . /etc/os-release; echo "$VERSION_CODENAME"; fi'
+    # amd64 first, the platform resolve_image_digest pulled; then the native
+    # platform, for a team image built locally on an arm64 host.
+    if ! out=$("$runtime" run --rm --pull=never --platform linux/amd64 \
+            --entrypoint sh "$ref" -c "$script" 2> /dev/null); then
+        out=$("$runtime" run --rm --pull=never \
+            --entrypoint sh "$ref" -c "$script" 2> /dev/null) || return 2
+    fi
+    if [[ "$out" =~ ^[a-z]+$ ]]; then
+        echo "$out"
+        return 0
+    fi
+    return 1
 }
 
 # Resolve whether this project needs a PDF toolchain. Precedence mirrors
@@ -82,97 +97,156 @@ get_needs_pdf() {
     esac
 }
 
-get_base_image_has_quarto() {
-    local base_image="$1"
-    local has_quarto="false"
-
-    case "$base_image" in
-        *tidyverse*|*verse*|*rstudio*|*shiny*)
-            has_quarto="true"
-            ;;
-    esac
-
-    echo "$has_quarto"
-}
-
 # Pinned Quarto CLI version for the install fallback below.
 ZZCOLLAB_QUARTO_VERSION="${ZZCOLLAB_QUARTO_VERSION:-1.6.43}"
 
-# Generate install commands for missing tools
-# TinyTeX is excluded by default. The project directory is bind-mounted
-# from the host, so LaTeX rendering typically runs on the host.
+# Generate the complement layers: tools a project needs that the base image
+# may lack. Each layer is emitted when the project needs the capability and
+# probes for it inside the image at build time, so it is a no-op on a base
+# that already provides it. Guards use 'if ...; then ...; fi', never
+# 'A || B && C', which would run C even when A succeeds.
 generate_tools_install() {
-    local base_image="$1"
-    local has_pandoc
-    has_pandoc=$(get_base_image_tools "$base_image")
-
+    local base_image="$1" base_rocker="${2:-}"
     local cmds=""
 
-    if [[ "$has_pandoc" == "false" ]]; then
-        cmds+="# Install pandoc for document rendering
-RUN apt-get update && apt-get install -y --no-install-recommends pandoc && rm -rf /var/lib/apt/lists/*
+    # BASE_ROCKER (true/false) is what generate_dockerfile detected, which
+    # covers rocker-derived images; called without it, fall back to the name.
+    if [[ -z "$base_rocker" ]]; then
+        base_rocker=false
+        is_rocker_base_image "$base_image" && base_rocker=true
+    fi
+
+    load_config 2>/dev/null || true
+
+    # Does this project render PDF? Resolved once and used by the Quarto and
+    # TeX Live decisions below.
+    local needs_pdf
+    needs_pdf=$(get_needs_pdf)
+
+    # PDF requires a rocker base: TeX Live is installed with rocker's own
+    # install_texlive.sh. Check this first, in its own small layer, so a
+    # non-rocker base fails in seconds rather than after the tool layers.
+    # Generation can only see the image name, so it warns; the build-time
+    # check is authoritative (a derived image may still carry the script).
+    if [[ "$needs_pdf" == "true" ]]; then
+        if [[ "$base_rocker" != "true" ]]; then
+            log_warn "PDF output requires a rocker base image (rocker/tidyverse recommended); '$base_image' will fail at build time unless it is derived from a rocker image"
+        fi
+        local pdf_check=''
+        IFS= read -r -d '' pdf_check <<'PDF_CHECK' || true
+# PDF output needs TeX Live in rocker's layout. Use the base image's tree
+# if it has one; otherwise it is installed below with rocker's
+# install_texlive.sh, which only rocker images ship. Fail here, before any
+# other layer, when neither is available.
+RUN <<'TEXCHECK'
+if [ -x /usr/local/texlive/bin/linux/tlmgr ]; then
+  exit 0
+fi
+if [ ! -x /rocker_scripts/install_texlive.sh ]; then
+  echo "ERROR: this project renders PDF, but the base image has no rocker" >&2
+  echo "ERROR: TeX Live tree (/usr/local/texlive)" >&2
+  echo "ERROR: and no /rocker_scripts/install_texlive.sh to install it." >&2
+  echo "ERROR: PDF output requires a rocker base image; use rocker/tidyverse," >&2
+  echo "ERROR: or set pdf to false (zzc config set-local pdf false)." >&2
+  exit 1
+fi
+TEXCHECK
+
+PDF_CHECK
+        cmds+="$pdf_check"
+    fi
+
+    # pandoc is needed by every rmarkdown render, so the layer is always
+    # emitted; it installs only when the base image lacks pandoc.
+    cmds+="# Install pandoc when the base image lacks it (probed at build time).
+RUN if ! command -v pandoc >/dev/null 2>&1; then \\
+      apt-get update && \\
+      apt-get install -y --no-install-recommends pandoc && \\
+      rm -rf /var/lib/apt/lists/*; \\
+    fi
+
+"
+
+    # The 'analysis', 'blog' and 'book' archetypes scaffold Quarto documents
+    # rendered with 'quarto render', and a PDF project needs a converter as
+    # well as a TeX engine. Install Quarto when the project needs it and the
+    # base image lacks it.
+    local needs_quarto="false"
+    case "${CONFIG_ARCHETYPE:-}" in
+        analysis|blog|book) needs_quarto="true" ;;
+    esac
+    [[ "$needs_pdf" == "true" ]] && needs_quarto="true"
+
+    if [[ "$needs_quarto" == "true" ]]; then
+        # TARGETARCH is predefined by BuildKit (amd64 / arm64) and matches
+        # Quarto's release-asset suffixes; it must be declared with ARG to be
+        # readable in the RUN. The apt lists are removed after gdebi, which
+        # resolves the package's dependencies through them.
+        cmds+="# Install the Quarto CLI when the base image lacks it (probed at build
+# time). TARGETARCH keeps the asset correct on arm64 and amd64.
+ARG TARGETARCH
+RUN if ! command -v quarto >/dev/null 2>&1; then \\
+      apt-get update && \\
+      apt-get install -y --no-install-recommends wget gdebi-core && \\
+      wget -q \"https://github.com/quarto-dev/quarto-cli/releases/download/v${ZZCOLLAB_QUARTO_VERSION}/quarto-${ZZCOLLAB_QUARTO_VERSION}-linux-\${TARGETARCH}.deb\" && \\
+      gdebi -n \"quarto-${ZZCOLLAB_QUARTO_VERSION}-linux-\${TARGETARCH}.deb\" && \\
+      rm \"quarto-${ZZCOLLAB_QUARTO_VERSION}-linux-\${TARGETARCH}.deb\" && \\
+      rm -rf /var/lib/apt/lists/*; \\
+    fi
+
+"
+    fi
+
+    # qpdf and ghostscript: R CMD check uses qpdf to check PDF sizes (package
+    # type), and tools::compactPDF and font embedding use ghostscript (PDF
+    # projects). rocker/verse ships both; the other rocker bases do not.
+    local pdf_tools=""
+    if [[ "$needs_pdf" == "true" ]]; then
+        pdf_tools="qpdf:qpdf gs:ghostscript"
+    elif [[ "${CONFIG_ARCHETYPE:-}" == "package" ]]; then
+        pdf_tools="qpdf:qpdf"
+    fi
+    if [[ -n "$pdf_tools" ]]; then
+        local probe="" pair
+        for pair in $pdf_tools; do
+            probe+="if ! command -v ${pair%%:*} >/dev/null 2>&1; then pkgs=\"\$pkgs ${pair#*:}\"; fi; \\
+    "
+        done
+        cmds+="# Install PDF utilities the base image lacks (probed at build time).
+RUN pkgs=''; \\
+    ${probe}if [ -n \"\$pkgs\" ]; then \\
+      apt-get update && \\
+      apt-get install -y --no-install-recommends \$pkgs && \\
+      rm -rf /var/lib/apt/lists/*; \\
+    fi
 
 "
     fi
 
     # R dev-tooling install only. None of these belong in renv.lock (see the
     # package-placement white paper). languageserver (in-container LSP) is
-    # installed unless disabled (zzc config set languageserver false). styler and
-    # lintr are added when the code-quality feature is active, since with no host
-    # R the linters must run in the container. Project packages such as yaml and
-    # here are NOT installed here: they are ordinary dependencies declared in
-    # DESCRIPTION and restored from renv.lock. Ncpus parallelises the binary
-    # install (white paper F-8).
-    load_config 2>/dev/null || true
-
-    # Does this project render PDF? Resolved once here and used by both the
-    # converter and TeX Live decisions below.
-    local needs_pdf
-    needs_pdf=$(get_needs_pdf)
-
-    # The 'blog' and 'book' archetypes render via 'quarto render' (see
-    # render-report.yml), regardless of which profile backs the Dockerfile.
-    # Most rocker/* bases bake Quarto in already (get_base_image_has_quarto),
-    # but the minimal profile's rocker/r-ver does not, so that combination
-    # left 'quarto' missing from $PATH and failed the render step at
-    # container-run time with no build-time signal. Install it explicitly
-    # whenever the base lacks it and the archetype needs it.
-    #
-    # A declared pdf capability also requires it: a PDF render needs a
-    # converter, not just a TeX engine, and rocker/r-ver ships neither
-    # Quarto nor pandoc. Without this, declaring pdf on a minimal base would
-    # produce an image holding a full TeX tree with nothing able to drive it.
-    local has_quarto needs_quarto
-    has_quarto=$(get_base_image_has_quarto "$base_image")
-    needs_quarto="false"
-    case "${CONFIG_ARCHETYPE:-}" in
-        blog|book) needs_quarto="true" ;;
-    esac
-    [[ "$needs_pdf" == "true" ]] && needs_quarto="true"
-
-    if [[ "$needs_quarto" == "true" && "$has_quarto" == "false" ]]; then
-        # TARGETARCH is predefined by BuildKit (amd64 / arm64) and happens to
-        # match Quarto's release-asset suffixes exactly. It must still be
-        # declared with ARG to be readable in the RUN. Previously this was
-        # hardcoded to linux-amd64.deb, which cannot install on an arm64
-        # build; that was latent while only blog/book on a minimal base hit
-        # this path, and would have become reachable via the pdf capability.
-        cmds+="# Install Quarto CLI (base image lacks it, and this project renders via
-# 'quarto render'). TARGETARCH keeps the asset correct on arm64 and amd64.
-ARG TARGETARCH
-RUN apt-get update && apt-get install -y --no-install-recommends wget gdebi-core && rm -rf /var/lib/apt/lists/* && \\
-    wget -q \"https://github.com/quarto-dev/quarto-cli/releases/download/v${ZZCOLLAB_QUARTO_VERSION}/quarto-${ZZCOLLAB_QUARTO_VERSION}-linux-\${TARGETARCH}.deb\" && \\
-    gdebi -n \"quarto-${ZZCOLLAB_QUARTO_VERSION}-linux-\${TARGETARCH}.deb\" && \\
-    rm \"quarto-${ZZCOLLAB_QUARTO_VERSION}-linux-\${TARGETARCH}.deb\"
-
-"
-    fi
-
+    # installed unless disabled (zzc config set languageserver false). styler
+    # and lintr are added when the code-quality feature is active, since with
+    # no host R the linters must run in the container. Project packages such
+    # as yaml and here are NOT installed here: they are ordinary dependencies
+    # declared in DESCRIPTION and restored from renv.lock. Ncpus parallelises
+    # the binary install (white paper F-8).
     local pkgs=""
     [[ "${CONFIG_LANGUAGESERVER:-true}" == "true" ]] && pkgs="'languageserver'"
     if [[ -f .pre-commit-config.yaml || "${CONFIG_FEAT_CODE_QUALITY:-off}" == "on" ]]; then
         [[ -n "$pkgs" ]] && pkgs="${pkgs}, "
         pkgs="${pkgs}'styler', 'lintr'"
+    fi
+    if [[ -n "$pkgs" && "$base_rocker" != "true" ]]; then
+        # Off rocker these packages compile from source; their dependencies
+        # xml2 and fs need these headers, which rocker's binaries do not.
+        cmds+="# Build headers for the R dev tooling below (non-rocker base: source
+# packages). xml2 needs libxml2-dev; fs needs libuv1-dev and pkg-config.
+RUN apt-get update && \\
+    apt-get install -y --no-install-recommends libxml2-dev libuv1-dev pkg-config && \\
+    rm -rf /var/lib/apt/lists/*
+
+"
     fi
     if [[ -n "$pkgs" ]]; then
         cmds+="# Install R dev tooling only (languageserver/styler/lintr, config-gated;
@@ -181,33 +255,29 @@ RUN R -e \"install.packages(c(${pkgs}), Ncpus = max(1L, parallel::detectCores())
 "
     fi
 
-    # TeX Live is gated on the declared pdf capability, not on the base image.
-    # Keying it off the base was wrong in both directions: a tidyverse base
-    # chosen for its arm64 variant pulled in ~650MB of TeX for an HTML-only
-    # project, while a manuscript on rocker/rstudio or rocker/r-ver got no TeX
-    # at all and failed at render time with 'No TeX installation was detected'
-    # and no build-time signal. Need now comes from the project (get_needs_pdf)
-    # and the capability is probed from the base (get_base_image_has_texlive),
-    # so only the gap is installed. This mirrors how Quarto is handled above.
+    # TeX Live is gated on the declared pdf capability, and its presence is
+    # probed inside the image at build time: the install layer exits early
+    # when the base already has rocker's TeX tree (rocker/verse, or any image
+    # derived from a rocker TeX build). The probe is the tlmgr path, not
+    # PATH: rocker disables 'tlmgr path add', so tlmgr can exist off PATH,
+    # and the warm-up below assumes rocker's layout (/usr/local/texlive,
+    # /opt/texlive). A TeX installed elsewhere is not accepted.
     #
-    # The warm-up runs whenever PDF is needed, including on verse where TeX is
-    # already present: it pre-bakes the package closure as root so the non-root
-    # user never has to install LaTeX packages mid-render. The install step
-    # runs only when the base lacks TeX. This block lands before the renv.lock
-    # COPY, so a lockfile change does not invalidate the layer.
-    local has_texlive
-    has_texlive=$(get_base_image_has_texlive "$base_image")
+    # The warm-up runs whenever PDF is needed, including on bases where TeX
+    # is already present: it pre-bakes the package closure as root so the
+    # non-root user never has to install LaTeX packages mid-render. This
+    # block lands before the renv.lock COPY, so a lockfile change does not
+    # invalidate the layer.
     if [[ "$needs_pdf" == "true" ]]; then
         cmds+="
 "
-        if [[ "$has_texlive" == "false" ]]; then
-            # Read into a variable rather than "$(cat <<'EOF')": bash 3.2
-            # (the system bash on macOS) still scans a heredoc body inside
-            # command substitution for quotes, so an apostrophe in the prose
-            # below would unbalance its quote state and raise a syntax error
-            # hundreds of lines further down. read -d '' sidesteps that.
-            local texlive_block=''
-            IFS= read -r -d '' texlive_block <<'TEXLIVE_BLOCK' || true
+        # Read into a variable rather than "$(cat <<'EOF')": bash 3.2
+        # (the system bash on macOS) still scans a heredoc body inside
+        # command substitution for quotes, so an apostrophe in the prose
+        # below would unbalance its quote state and raise a syntax error
+        # hundreds of lines further down. read -d '' sidesteps that.
+        local texlive_block=''
+        IFS= read -r -d '' texlive_block <<'TEXLIVE_BLOCK' || true
 # Install TeX Live with rocker's own script, which the tidyverse image
 # bundles and which is what rocker runs to build verse on top of tidyverse.
 # Preferred over tinytex::install_tinytex(): that validates its result
@@ -239,6 +309,10 @@ RUN R -e \"install.packages(c(${pkgs}), Ncpus = max(1L, parallel::detectCores())
 # failing: better to stop and let someone refresh the snapshot deliberately.
 RUN <<'TEXLIVE'
 set -eu
+if [ -x /usr/local/texlive/bin/linux/tlmgr ]; then
+  echo "TeX Live already present in the base image; skipping install."
+  exit 0
+fi
 # Refresh the apt lists unconditionally. install_texlive.sh apt-installs
 # wget, perl and xzdec, but only runs apt-get update when it detects the
 # lists are empty, and that detection misses the state the pandoc and
@@ -290,17 +364,20 @@ fi
 
 echo "TeX Live repository: $repo"
 /rocker_scripts/install_texlive.sh "$repo"
-R -e "install.packages(c('curl', 'bookdown'))"
 TEXLIVE
 
-# Renviron.site (written above) only covers R sessions. Add the stable
-# arch-agnostic bin/linux symlink to PATH as well so a shell-side
-# 'quarto render --to pdf' finds lualatex without going through R.
+# Renviron.site (written by install_texlive.sh) only covers R sessions. Add
+# the stable arch-agnostic bin/linux symlink to PATH as well so a shell-side
+# 'quarto render --to pdf' finds lualatex without going through R. Emitted
+# unconditionally; on a base that already has TeX it is a harmless repeat.
 ENV PATH="/usr/local/texlive/bin/linux:${PATH}"
 
+# The warm-up needs bookdown, and tinytex needs curl; rocker/verse ships
+# both, rocker/tidyverse does not. Install only what is missing.
+RUN R -e "for (p in c('curl', 'bookdown')) if (!requireNamespace(p, quietly = TRUE)) install.packages(p)"
+
 TEXLIVE_BLOCK
-            cmds+="$texlive_block"
-        fi
+        cmds+="$texlive_block"
         # read -d '' rather than "$(cat <<'EOF')" for the same bash 3.2
         # reason noted above: an apostrophe in the prose below would other-
         # wise unbalance the quote state inside command substitution.
@@ -634,7 +711,7 @@ prompt_new_workspace_setup() {
     zzc_read -r -p "Save as defaults? [Y/n]: " save_config
     # shellcheck disable=SC2154  # save_config set by zzc_read
     if [[ ! "$save_config" =~ ^[Nn]$ ]]; then
-        config_set "profile-name" "$selected_profile" >&2
+        config_set "base" "$selected_profile" >&2
         config_set "r-version" "$selected_version" >&2
         [[ -n "$github_account" ]] && config_set "github-account" "$github_account" >&2
         [[ -n "$dockerhub_account" ]] && config_set "dockerhub-account" "$dockerhub_account" >&2
@@ -979,9 +1056,14 @@ generate_dockerfile() {
         fi
     fi
 
-    # Use profile from config if base_image not explicitly set
+    # Use profile from config if base_image not explicitly set, else the
+    # one default base shared with cmd_init and cmd_docker.
     if [[ -z "$base_image" ]]; then
-        base_image=$(get_profile_base_image "${CONFIG_PROFILE_NAME:-minimal}")
+        if [[ -n "${CONFIG_PROFILE_NAME:-}" ]]; then
+            base_image=$(get_profile_base_image "$CONFIG_PROFILE_NAME")
+        else
+            base_image="$ZZCOLLAB_DEFAULT_BASE_IMAGE"
+        fi
     fi
 
 
@@ -1013,13 +1095,11 @@ generate_dockerfile() {
         deps_comment="Packages: ${r_packages[*]}"
     fi
 
-    local tools_install
-    tools_install=$(generate_tools_install "$base_image")
-    log_info "  Tools: pandoc, languageserver, yaml (as needed)"
-
     # Resolve the base-image digest for content-addressed pinning (R-2).
     # Without a digest the FROM line falls back to a mutable tag, and the
     # project looks pinned when it is not. Stop unless the user opted in.
+    # Resolved before the tool layers because the pull it does also lets
+    # rocker_base_codename probe the image for rocker ancestry.
     local image_digest
     image_digest=$(resolve_image_digest "${base_image}:${r_version}")
     if [[ -z "$image_digest" ]]; then
@@ -1033,9 +1113,26 @@ generate_dockerfile() {
         log_warn "tooling.lock records base_image_digest: null; 'zzc verify' will warn until the digest is pinned."
     fi
 
+    # The outcome for a non-rocker/* name decides between binaries and a
+    # much slower source build, so it is shown at every verbosity.
+    local rocker_codename="" base_rocker=false probe_rc=0
+    rocker_codename=$(rocker_base_codename "$base_image" "$r_version") || probe_rc=$?
+    [[ -n "$rocker_codename" ]] && base_rocker=true
+    if ! is_rocker_base_image "$base_image"; then
+        case "$probe_rc" in
+            0) echo "  ${base_image} is rocker-derived (Ubuntu ${rocker_codename}): R packages install as prebuilt binaries" >&2 ;;
+            1) echo "  ${base_image} is not rocker-derived (no /rocker_scripts): R packages build from source" >&2 ;;
+            *) log_warn "Could not inspect ${base_image}:${r_version} (no container runtime or no local image); treating it as non-rocker, so R packages build from source" ;;
+        esac
+    fi
+
+    local tools_install
+    tools_install=$(generate_tools_install "$base_image" "$base_rocker")
+    log_info "  Tools: pandoc, languageserver, yaml (as needed)"
+
     generate_dockerfile_inline "$base_image" "$r_version" \
         "$system_deps_install" "$tools_install" \
-        "$deps_comment" "$image_digest"
+        "$deps_comment" "$image_digest" "$rocker_codename"
 
     # Write a tooling lockfile recording the pinned tool versions (R-5).
     write_tooling_lock "$r_version" "$image_digest"
@@ -1124,11 +1221,13 @@ resolve_image_digest() {
 # Package Manager binary repository. The boundaries fall inside minor
 # releases, so the patch level matters. Source: the FROM line of each
 # dockerfiles/r-ver_<version>.Dockerfile in rocker-org/rocker-versioned2
-# (checked 2026-10-11):
+# (checked 2026-12-28):
 #   4.0.0 - 4.2.1  ubuntu:focal (20.04)
 #   4.2.2 - 4.4.1  ubuntu:jammy (22.04)
 #   4.4.2 - 4.6.1  ubuntu:noble (24.04)
-# Versions after 4.6.1 (and unparseable input) default to noble.
+#   4.6.2          ubuntu:resolute (26.04)
+# Versions after 4.6.2 default to resolute. Unparseable input defaults to
+# noble, the base of the default R version.
 get_ubuntu_codename() {
     local r_version="$1"
     local major minor patch
@@ -1143,18 +1242,53 @@ get_ubuntu_codename() {
         echo "focal"
     elif (( n < 40402 )); then
         echo "jammy"
-    else
+    elif (( n < 40602 )); then
         echo "noble"
+    else
+        echo "resolute"
     fi
 }
 
 generate_dockerfile_inline() {
     local base_image="$1" r_version="$2" system_deps_install="$3"
     local tools_install="$4" deps_comment="$5" image_digest="${6:-}"
-    local ubuntu_codename ppm_snapshot ppm_url from_spec
-    ubuntu_codename="$(get_ubuntu_codename "$r_version")"
+    local rocker_codename="${7:-}"
+    local ppm_snapshot ppm_url from_spec
+    # ROCKER_CODENAME comes from rocker_base_codename (rocker or
+    # rocker-derived base); called without it, fall back to the name.
+    if [[ -z "$rocker_codename" ]] && is_rocker_base_image "$base_image"; then
+        rocker_codename="$(get_ubuntu_codename "$r_version")"
+    fi
     ppm_snapshot="${PPM_SNAPSHOT:-$(date -d '1 day ago' +%Y-%m-%d 2>/dev/null || date -v-1d +%Y-%m-%d)}"
-    ppm_url="https://packagemanager.posit.co/cran/__linux__/${ubuntu_codename}/${ppm_snapshot}"
+    # Binary URLs are keyed to the Ubuntu release of a rocker or
+    # rocker-derived base (rocker_base_codename). Any other base may run a different distribution,
+    # where those binaries can fail to load, so it gets the same dated
+    # snapshot as source packages: slower to install, always correct.
+    # renv rewrites a PPM URL into a binary URL for the distribution it
+    # detects, which fails for one PPM does not build for (e.g. Debian
+    # testing in r-base), so that rewriting is turned off for source URLs.
+    local source_env="" derived_guard=""
+    if [[ -n "$rocker_codename" ]]; then
+        ppm_url="https://packagemanager.posit.co/cran/__linux__/${rocker_codename}/${ppm_snapshot}"
+        if ! is_rocker_base_image "$base_image"; then
+            derived_guard="# ${base_image} was detected as rocker-derived (Ubuntu ${rocker_codename})
+# when this file was generated, so R packages install as rocker binaries.
+# Fail at once if the image no longer matches (an unpinned tag that moved).
+RUN if [ ! -d /rocker_scripts ]; then \\
+      echo 'ERROR: base image is no longer rocker-derived (no /rocker_scripts); regenerate with: zzc docker' >&2; exit 1; \\
+    fi; \\
+    . /etc/os-release; \\
+    if [ \"\$VERSION_CODENAME\" != '${rocker_codename}' ]; then \\
+      echo \"ERROR: base image runs Ubuntu \$VERSION_CODENAME, not ${rocker_codename}; regenerate with: zzc docker\" >&2; exit 1; \\
+    fi
+
+"
+        fi
+    else
+        ppm_url="https://packagemanager.posit.co/cran/${ppm_snapshot}"
+        source_env="    RENV_CONFIG_PPM_ENABLED=FALSE \\
+"
+    fi
 
     # Pin the FROM line to a content-addressed digest when available (R-2).
     # Fallback to tag-only reference if digest resolution was skipped.
@@ -1175,7 +1309,7 @@ generate_dockerfile_inline() {
     if [[ -f renv.lock ]]; then
         install_mode="renv"
         install_block=$(cat <<'IRENV'
-RUN R -e "install.packages('renv')"
+RUN R -e "install.packages('renv'); if (!requireNamespace('renv', quietly = TRUE)) quit(status = 1)"
 # 0777 so the non-root run user can hydrate/snapshot into the library (F-2);
 # single-user research container, so world-writable here is acceptable.
 RUN mkdir -p /opt/renv/library /opt/renv/cache && chmod 777 /opt/renv/library /opt/renv/cache
@@ -1255,18 +1389,20 @@ ENV LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 TZ=UTC \\
     RENV_PATHS_LIBRARY=/opt/renv/library \\
     RENV_PATHS_CACHE=/opt/renv/cache \\
     RENV_CONFIG_REPOS_OVERRIDE="${ppm_url}" \\
-    ZZCOLLAB_CONTAINER=true \\
+${source_env}    ZZCOLLAB_CONTAINER=true \\
     ZZCOLLAB_INSTALL_MODE=${install_mode} \\
     ZZCOLLAB_AUTO_RESTORE=false \\
     XDG_CACHE_HOME=/tmp
 
-${system_deps_install}
+${derived_guard}${system_deps_install}
 
-# Configure R to use Posit Package Manager for pre-compiled binaries
+# Configure R to use the dated Posit Package Manager snapshot. The site
+# profile is located with 'R RHOME' rather than rocker's fixed
+# /usr/local/lib/R, so Debian-layout bases such as r-base work too.
 RUN echo 'options(repos = c(CRAN = "${ppm_url}"))' \\
-        >> /usr/local/lib/R/etc/Rprofile.site && \\
+        >> "\$(R RHOME)/etc/Rprofile.site" && \\
     echo 'options(HTTPUserAgent = sprintf("R/%s R (%s)", getRversion(), paste(getRversion(), R.version["platform"], R.version["arch"], R.version["os"])))' \\
-        >> /usr/local/lib/R/etc/Rprofile.site
+        >> "\$(R RHOME)/etc/Rprofile.site"
 
 ${tools_install}
 
@@ -1275,7 +1411,7 @@ ${tools_install}
 # (which contains the LaTeX WARMUP) to avoid busting its BuildKit cache layer
 # on every config change.
 RUN echo 'options(renv.config.sandbox.enabled = FALSE)' \\
-        >> /usr/local/lib/R/etc/Rprofile.site
+        >> "\$(R RHOME)/etc/Rprofile.site"
 
 # Dependency install (self-adapting, INSTALL_MODE=${install_mode}). The block
 # below is emitted by generation-time branch on renv.lock presence. In renv
@@ -1293,7 +1429,7 @@ ${install_block}
 # not touch 'Rscript --vanilla' sessions (they skip the site file); the render
 # CI heredoc keeps its own .libPaths() shim for that reason.
 RUN echo 'local({ lib <- Sys.glob(file.path(Sys.getenv("RENV_PATHS_LIBRARY", "/opt/renv/library"), "*", "*", "*"))[1]; if (length(lib) == 1L && !is.na(lib) && nzchar(lib) && dir.exists(lib)) .libPaths(unique(c(lib, .libPaths()))) })' \\
-        >> /usr/local/lib/R/etc/Rprofile.site
+        >> "\$(R RHOME)/etc/Rprofile.site"
 
 # zzrenvcheck is a validation tool, not a project dependency, and is not
 # installed here: make ensure-zzrenvcheck installs it on the host (or into a
@@ -1307,8 +1443,12 @@ RUN echo 'local({ lib <- Sys.glob(file.path(Sys.getenv("RENV_PATHS_LIBRARY", "/o
 # Own the renv library AND cache (populated as root by the restore above) so the
 # run user can hydrate/snapshot into them; the earlier chmod is non-recursive
 # and predates the restore, so it does not cover the package subdirectories (F-2).
+# The site library is asked of R (.Library.site) rather than assumed to be
+# rocker's /usr/local/lib/R/site-library, and skipped if R reports none.
 RUN useradd --create-home --shell /bin/bash --groups staff \${USERNAME} && \\
-    chown -R \${USERNAME}:\${USERNAME} /usr/local/lib/R/site-library /opt/renv
+    chown -R \${USERNAME}:\${USERNAME} /opt/renv && \\
+    site="\$(Rscript -e 'cat(.Library.site[1])')" && \\
+    if [ -d "\$site" ]; then chown -R \${USERNAME}:\${USERNAME} "\$site"; fi
 
 USER \${USERNAME}
 WORKDIR /home/\${USERNAME}/project

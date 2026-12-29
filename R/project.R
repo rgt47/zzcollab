@@ -239,7 +239,7 @@ team_images <- function() {
 #'
 #' @keywords internal
 #' @noRd
-zzcollab_profiles <- c('minimal', 'tidyverse', 'rstudio', 'publishing')
+zzcollab_profiles <- c('minimal', 'tidyverse', 'rstudio')
 
 zzcollab_profile_aliases <- c(analysis = 'tidyverse')
 
@@ -266,12 +266,14 @@ zzcollab_profile_aliases <- c(analysis = 'tidyverse')
 #'   If NULL, uses config default or falls back to \code{team_name}.
 #'   Used with GitHub CLI to create private repositories.
 #'
-#' @param profile Character string naming the Docker profile / quickstart
-#'   bundle to scaffold, matching the CLI's profiles in
-#'   \code{templates/bundles.yaml}: "minimal" (rocker/r-ver), "tidyverse"
-#'   (rocker/tidyverse), "rstudio" (rocker/rstudio), or "publishing"
-#'   (rocker/verse). "analysis" is accepted as a deprecated alias for
-#'   "tidyverse". Defaults to "tidyverse".
+#' @param profile Character string naming the base to scaffold on, matching
+#'   the CLI's base shortcuts in \code{templates/bundles.yaml}: "minimal"
+#'   (rocker/r-ver), "tidyverse" (rocker/tidyverse), or "rstudio"
+#'   (rocker/rstudio). "analysis" is accepted as a deprecated alias; it runs
+#'   \code{zzcollab analysis}, an analysis-type project on the default
+#'   rocker/tidyverse base. The former "publishing" profile was removed: a
+#'   project that renders PDF gets TeX at build time on any rocker base.
+#'   Defaults to "tidyverse".
 #'
 #' @return Logical value indicating success (TRUE) or failure (FALSE) of the
 #'   scaffolding step.

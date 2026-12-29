@@ -62,8 +62,8 @@ test_profile_base_image_fallback() {
   ZZCOLLAB_TEMPLATES_DIR="/nonexistent"
   local result
   result=$(get_profile_base_image "analysis" 2>/dev/null)
-  assert_equals "rocker/r-ver" "$result" \
-    "Should fall back to rocker/r-ver when bundles.yaml not found"
+  assert_equals "rocker/tidyverse" "$result" \
+    "Should fall back to the default base when bundles.yaml not found"
   unset ZZCOLLAB_TEMPLATES_DIR
 }
 
@@ -95,6 +95,31 @@ test_profile_analysis_has_tidyverse() {
   result=$(get_profile_base_image "analysis" 2>/dev/null)
   assert_output_contains "$result" "tidyverse" \
     "analysis profile should use tidyverse base image"
+}
+
+# Without yq the lookup reads bundles.yaml directly and must agree with the
+# yq path for every profile, instead of returning rocker/r-ver for all.
+test_profile_base_image_without_yq() {
+  local bundles="${ZZCOLLAB_HOME}/templates/bundles.yaml"
+  if [[ ! -f "$bundles" ]]; then
+    echo "SKIP: bundles.yaml not found" >&2
+    return 0
+  fi
+  export ZZCOLLAB_TEMPLATES_DIR="${ZZCOLLAB_HOME}/templates"
+  setup_test
+  local bin="$TEST_TEMP_DIR/bin" c p got
+  mkdir -p "$bin"
+  for c in awk cat grep sed date dirname; do
+    ln -s "$(command -v "$c")" "$bin/$c"
+  done
+  for p in minimal:rocker/r-ver tidyverse:rocker/tidyverse \
+           analysis:rocker/tidyverse rstudio:rocker/rstudio \
+           publishing:rocker/tidyverse bogus:rocker/tidyverse \
+           rocker/verse:rocker/verse; do
+    got=$(PATH="$bin" get_profile_base_image "${p%%:*}" 2>/dev/null)
+    assert_equals "${p#*:}" "$got" "no yq: profile ${p%%:*}"
+  done
+  teardown_test
 }
 
 ##############################################################################

@@ -277,11 +277,23 @@ cmd_init() {
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --force|-f) force=true; shift ;;
-            --archetype) ZZCOLLAB_ARCHETYPE="$2"; shift 2 ;;
+            --type) ZZCOLLAB_ARCHETYPE="${2:-}"; shift 2 ;;
+            --archetype)
+                log_warn "--archetype is deprecated; use --type"
+                ZZCOLLAB_ARCHETYPE="${2:-}"; shift 2 ;;
+            --base)
+                ZZCOLLAB_INIT_BASE=$(resolve_base_arg "${2:-}") || exit 1
+                ZZCOLLAB_INIT_BASE_SPEC="${2:-}"
+                shift 2 ;;
             --bare) export ZZCOLLAB_BARE=true; shift ;;
             *) break ;;
         esac
     done
+
+    if [[ -n "${ZZCOLLAB_ARCHETYPE:-}" ]] && ! is_project_type "$ZZCOLLAB_ARCHETYPE"; then
+        log_error "Unknown type '$ZZCOLLAB_ARCHETYPE' (valid: ${ZZCOLLAB_PROJECT_TYPES// /, })"
+        exit 1
+    fi
 
     if [[ "$force" == "false" ]]; then
         assert_safe_init_directory || exit 1
@@ -329,13 +341,13 @@ cmd_init() {
        && [[ "${ZZCOLLAB_ACCEPT_DEFAULTS:-false}" != "true" ]]; then
         local _arch
         if has_gum && [[ -t 0 ]]; then
-            _arch=$(gum_choose "Research archetype (scaffolding + render gate)" \
+            _arch=$(gum_choose "Project type (scaffolding + render gate)" \
                 analysis manuscript book package simulation blog) || _arch="analysis"
         else
             # || true: read returns non-zero on EOF (closed stdin), which would
             # otherwise abort init under set -e; fall back to the default.
             _arch=""
-            zzc_read -r -p "Archetype [analysis/manuscript/book/package/simulation/blog] (default analysis): " _arch || true
+            zzc_read -r -p "Project type [analysis/manuscript/book/package/simulation/blog] (default analysis): " _arch || true
             _arch="${_arch:-analysis}"
         fi
         ZZCOLLAB_ARCHETYPE="$_arch"
@@ -353,11 +365,28 @@ cmd_init() {
     # Write a minimal record (R version from config/default; environment fields
     # empty until Docker is added) only when none exists, so a fuller record
     # written by a later 'zzc docker' or an existing project is not clobbered.
+    #
+    # The archetype is recorded in the project config first, and
+    # CONFIG_ARCHETYPE set to the resolved value, because the state writer
+    # derives pdf= from it (get_needs_pdf). Writing the state first recorded
+    # pdf=false for every archetype, and that remembered value then
+    # suppressed TeX Live for manuscript and book on every later 'zzc docker'.
+    config_set "type" "${ARCHETYPE:-analysis}" true >/dev/null 2>&1 || true
+    CONFIG_ARCHETYPE="${ARCHETYPE:-analysis}"
+    # An explicit --base is recorded the same way, so Docker added later by
+    # the wizard or by 'zzc docker' builds on it. A shortcut is stored by
+    # name, anything else as the untagged image.
+    if [[ -n "${ZZCOLLAB_INIT_BASE:-}" ]]; then
+        local _base_value="$ZZCOLLAB_INIT_BASE"
+        # A bare official image (r-base) is stored as library/r-base, the
+        # same image, so the stored value cannot be read as a shortcut.
+        [[ "$_base_value" != */* ]] && _base_value="library/$_base_value"
+        is_base_shortcut "${ZZCOLLAB_INIT_BASE_SPEC:-}" && _base_value="$ZZCOLLAB_INIT_BASE_SPEC"
+        config_set "base" "$_base_value" true >/dev/null 2>&1 || true
+    fi
     if [[ ! -f .zzcollab-state ]]; then
         _zzc_write_state "${CONFIG_R_VERSION:-$ZZCOLLAB_DEFAULT_R_VERSION}" "" "" "" "" "${ARCHETYPE:-analysis}"
     fi
-    # Record the archetype in the project config too (plan §9.4: both places).
-    config_set "archetype" "${ARCHETYPE:-analysis}" true >/dev/null 2>&1 || true
 
     log_success "Project setup complete"
     echo ""
@@ -387,22 +416,31 @@ init_export_config_vars() {
     [[ -n "${CONFIG_TEAM_NAME:-}" ]]      && TEAM_NAME="$CONFIG_TEAM_NAME"
     export AUTHOR_NAME AUTHOR_EMAIL GITHUB_ACCOUNT TEAM_NAME
 
-    local profile_name base_image
+    # With no profile from the CLI or config, use the same default base as
+    # a standalone 'zzc docker' (ZZCOLLAB_DEFAULT_BASE_IMAGE). Falling back
+    # to 'minimal' here gave rocker/r-ver when the feature wizard added
+    # Docker during init, but rocker/tidyverse when Docker was added later.
+    local profile_name="" base_image
     if [[ "${USER_PROVIDED_PROFILE:-false}" == "true" ]] && [[ -n "${PROFILE_NAME:-}" ]]; then
         profile_name="$PROFILE_NAME"
     else
-        profile_name="${CONFIG_PROFILE_NAME:-minimal}"
+        profile_name="${CONFIG_PROFILE_NAME:-}"
     fi
-    base_image=$(get_profile_base_image "$profile_name")
+    if [[ -n "${ZZCOLLAB_INIT_BASE:-}" ]]; then
+        base_image="$ZZCOLLAB_INIT_BASE"
+    elif [[ -n "$profile_name" ]]; then
+        base_image=$(get_profile_base_image "$profile_name")
+    else
+        base_image="$ZZCOLLAB_DEFAULT_BASE_IMAGE"
+    fi
     export BASE_IMAGE="$base_image"
 
     # Research archetype (init-time scaffolding axis): flag > config > analysis.
     export ARCHETYPE="${ZZCOLLAB_ARCHETYPE:-${CONFIG_ARCHETYPE:-analysis}}"
-    case "$ARCHETYPE" in
-        manuscript|analysis|book|package|simulation|blog) ;;
-        *) log_warn "Unknown archetype '$ARCHETYPE'; using 'analysis'."
-           export ARCHETYPE="analysis" ;;
-    esac
+    if ! is_project_type "$ARCHETYPE"; then
+        log_warn "Unknown type '$ARCHETYPE'; using 'analysis'."
+        export ARCHETYPE="analysis"
+    fi
 }
 
 # The init reproducibility prompt and its summary were replaced by the shared
@@ -428,8 +466,25 @@ cmd_docker() {
         case "$1" in
             --build|-b) build_image=true; shift ;;
             --r-version) r_version="$2"; shift 2 ;;
-            --base|--base-image) base_image="$2"; shift 2 ;;
-            --profile|-r) profile="$2"; shift 2 ;;
+            --base)
+                # A shortcut (minimal, tidyverse, rstudio) is recorded by
+                # name like the old --profile; an image is used as given.
+                if is_base_shortcut "${2:-}"; then
+                    profile="$2"
+                else
+                    base_image=$(resolve_base_arg "${2:-}") || exit 1
+                fi
+                shift 2 ;;
+            --base-image)
+                base_image=$(resolve_base_arg "${2:-}" permissive) || exit 1
+                shift 2 ;;
+            --profile|-r)
+                log_warn "--profile is deprecated; use --base"
+                if [[ "${2:-}" == publishing ]]; then
+                    _publishing_removed_error
+                    exit 1
+                fi
+                profile="${2:-}"; shift 2 ;;
             --no-renv) no_renv=true; shift ;;
             --verbose) verbose="true"; shift ;;
             help|--help|-h) show_help_docker; exit 0 ;;
@@ -452,7 +507,7 @@ cmd_docker() {
     if [[ -n "$profile" ]]; then
         BASE_IMAGE=$(get_profile_base_image "$profile")
         export BASE_IMAGE
-        config_set "profile-name" "$profile" true 2>/dev/null || true
+        config_set "base" "$profile" true 2>/dev/null || true
     elif [[ -n "$base_image" ]]; then
         : # explicit --base-image already exported above
     else
@@ -1196,6 +1251,8 @@ cmd_rm_nix() {
         [[ -f "$f" ]] && rm -f "$f" && removed=1
     done
     if [[ "$removed" -eq 1 ]]; then
+        # The Nix environment an L3 stamp certified no longer exists.
+        _vrf_clear_verified
         log_success "Removed Nix backend (flake.nix/default.nix/flake.lock)"
     else
         log_info "No Nix files to remove"
@@ -2207,27 +2264,68 @@ install_zzvimr_graphics_template() {
 
 ##############################################################################
 # FUNCTION: _quickstart_existing_project
-# PURPOSE:  Handle 'zzc <profile>' when the directory is already a workspace.
-#           Reports status for a matching profile, refuses a non-destructive
-#           profile switch (directing the user to 'docker --profile'), or
-#           regenerates a missing Dockerfile for the current profile. Always
-#           returns, so the caller propagates its exit status.
-# ARGS:     $1 - requested profile name
-#           $2 - resolved base image for that profile
+# PURPOSE:  Handle a bare command ('zzc tidyverse', 'zzc manuscript') when the
+#           directory is already a workspace. A type is chosen at creation, so
+#           a type other than the recorded one (analysis when none is
+#           recorded) is refused rather than reshaping the project. A base
+#           other than the configured one is refused too, pointing to
+#           'zzc docker --base', which regenerates the Dockerfile only. A
+#           matching request reports status, or regenerates a missing
+#           Dockerfile. Always returns, so the caller propagates its status.
+# ARGS:     $1 - base as typed (shortcut or image), empty when not given
+#           $2 - resolved base image
+#           $3 - type as typed, empty when not given
 ##############################################################################
 _quickstart_existing_project() {
-    local profile="$1" base_image="$2"
-    local current_profile
-    current_profile=$(config_get "profile-name" true 2>/dev/null || echo "")
+    local base_spec="$1" base_image="$2" type="$3"
     local project_name
     project_name=$(basename "$(pwd)")
-    local image_exists=false
-    docker image inspect "$project_name" &>/dev/null && image_exists=true
 
-    # Check if profile matches and files exist (don't require Docker image)
-    if [[ "$current_profile" == "$profile" ]] && [[ -f "Dockerfile" ]]; then
-        log_success "Project already configured with '$profile' profile"
-        if [[ "$image_exists" == "true" ]]; then
+    if [[ -n "$type" ]]; then
+        local current_type
+        current_type=$(config_get type true 2>/dev/null || true)
+        [[ -z "$current_type" ]] && current_type=$(_zzc_state_get type .)
+        [[ -z "$current_type" ]] && current_type=$(_zzc_state_get archetype .)
+        current_type="${current_type:-analysis}"
+        if [[ "$current_type" != "$type" ]]; then
+            log_error "This project's type is '$current_type'; 'zzcollab $type' does not reshape an existing project."
+            echo "  A type is chosen when the project is created (zzcollab $type in an empty directory)." >&2
+            return 1
+        fi
+    fi
+
+    # The base this project builds on: the one remembered in the state
+    # record (what 'zzc docker' reuses), else the Dockerfile's FROM line,
+    # else the project config.
+    local current_base current_image=""
+    current_base=$(config_get base true 2>/dev/null || true)
+    current_image=$(_zzc_state_get base_image .)
+    if [[ -z "$current_image" ]]; then
+        current_image=$(_zzc_base_from_dockerfile .)
+        current_image="${current_image%@*}"
+    fi
+    if [[ -n "$current_image" ]]; then
+        current_image=$(strip_image_tag "$current_image")
+        [[ -z "$current_base" ]] && current_base="$current_image"
+    elif [[ -n "$current_base" ]]; then
+        current_image=$(get_profile_base_image "$current_base" 2>/dev/null)
+    fi
+
+    if [[ -n "$base_spec" && -n "$current_image" && "$current_image" != "$base_image" ]]; then
+        local _shown="$current_base"
+        [[ "$current_base" != "$current_image" ]] && _shown="$current_base ($current_image)"
+        log_error "This project is configured with the base '$_shown'."
+        echo "  To switch it to '$base_spec':  zzcollab docker --base $base_spec" >&2
+        echo "  (That regenerates the Dockerfile only; your .Rprofile and Makefile are left untouched.)" >&2
+        return 1
+    fi
+
+    # Without an explicit base, keep the configured one.
+    [[ -z "$base_spec" && -n "$current_image" ]] && base_image="$current_image"
+
+    if [[ -f "Dockerfile" ]]; then
+        log_success "Project already configured (base: $base_image)"
+        if docker image inspect "$project_name" &>/dev/null; then
             echo "  Docker image '$project_name' exists" >&2
             echo "  To develop:  make r" >&2
         else
@@ -2237,32 +2335,36 @@ _quickstart_existing_project() {
         return 0
     fi
 
-    # A different profile is requested for an existing project. Do NOT
-    # silently switch: that path used to overwrite a customized
-    # .Rprofile/Makefile. A bare profile token is create-only; switching is
-    # an explicit, non-destructive operation via 'docker --profile'.
-    if [[ "$current_profile" != "$profile" ]]; then
-        if [[ -n "$current_profile" ]]; then
-            log_error "This project is configured with the '$current_profile' profile."
-            log_info  "To switch it to '$profile':  zzcollab docker --profile $profile"
-            log_info  "(That regenerates the Dockerfile only; your .Rprofile and Makefile are left untouched.)"
-            return 1
-        else
-            # Project has DESCRIPTION but no zzcollab config -- initialize it
-            log_info "Configuring existing project with '$profile' profile"
-            config_set "profile-name" "$profile" true 2>/dev/null || true
-            export BASE_IMAGE="$base_image"
-            generate_dockerfile || return 1
-            log_success "Project configured with '$profile' profile"
-            return 0
-        fi
+    log_info "Generating missing Dockerfile (base: $base_image)"
+    if [[ -z "$current_base" ]]; then
+        local _stored="$base_image"
+        [[ "$_stored" != */* ]] && _stored="library/$_stored"
+        is_base_shortcut "$base_spec" && _stored="$base_spec"
+        config_set "base" "$_stored" true >/dev/null 2>&1 || true
     fi
-
-    # Same profile, missing Dockerfile
-    log_info "Generating missing Dockerfile for profile: $profile"
     export BASE_IMAGE="$base_image"
     generate_dockerfile || return 1
-    log_success "Dockerfile generated with $profile profile"
+    log_success "Dockerfile generated (base: $base_image)"
+    return 0
+}
+
+# _check_bare_trailing NAME ALLOWED NEXT
+# A bare command takes one optional flag (ALLOWED). Any other trailing flag
+# would be silently ignored after the project is scaffolded, and a second bare
+# command would read as two conflicting choices; reject both before doing any
+# work. A trailing subcommand (e.g. 'github') still chains.
+_check_bare_trailing() {
+    local name="$1" allowed="$2" next="$3"
+    if [[ "$next" == -* ]]; then
+        log_error "'zzcollab $name' takes only $allowed (got '$next')."
+        echo "  Pin the R version: 'zzcollab config set r-version X.Y.Z' then 'zzcollab $name'." >&2
+        return 1
+    fi
+    if is_project_type "$next" || is_base_shortcut "$next" || [[ "$next" == publishing ]]; then
+        log_error "Give one bare command: '$name $next' names two choices."
+        echo "  Combine a type and a base with a flag, e.g. 'zzcollab manuscript --base rstudio'." >&2
+        return 1
+    fi
     return 0
 }
 
@@ -2270,39 +2372,45 @@ _quickstart_existing_project() {
 # the CLI parse sites (main shell), not in get_profile_base_image, which runs
 # in command substitutions and would repeat the warning.
 _warn_analysis_alias() {
-    [[ "${1:-}" == "analysis" ]] && log_warn "'analysis' is a deprecated alias for the 'tidyverse' profile and will be removed in the next release; use 'tidyverse'. (The 'analysis' archetype, zzc init --archetype analysis, is unaffected.)"
+    [[ "${1:-}" == "analysis" ]] && log_warn "'analysis' as a profile is a deprecated alias for the 'tidyverse' base; use 'tidyverse'. ('zzcollab analysis' creates an analysis-type project.)"
     return 0
 }
 
 ##############################################################################
 # FUNCTION: cmd_quickstart
-# PURPOSE:  Smart profile command - quickstart for new, switch for existing
-# USAGE:    zzcollab tidyverse
-#           zzcollab minimal
-# ARGS:     $1 - profile name (minimal, tidyverse, rstudio; 'analysis' is a
-#           deprecated alias for 'tidyverse')
+# PURPOSE:  Bare-command quickstart: init + renv + Dockerfile in one step for
+#           a new project; status or a refusal for an existing one.
+# USAGE:    zzcollab tidyverse [--type TYPE]
+#           zzcollab manuscript [--base BASE]
+# ARGS:     $1 - base as typed (shortcut or image); empty uses the configured
+#                base, else the default (rocker/tidyverse)
+#           $2 - project type; empty uses the configured type, else analysis
 ##############################################################################
 cmd_quickstart() {
-    local profile="${1:-tidyverse}"
-
+    local base_spec="${1:-}" type_arg="${2:-}"
 
     # Load resolved config so scaffolded metadata (DESCRIPTION/LICENSE author,
     # license, roxygen version) reflects the user's settings.
     load_config 2>/dev/null || true
 
-    # Validate profile exists
     local base_image
-    base_image=$(get_profile_base_image "$profile") || {
-        log_error "Unknown profile: $profile"
-        log_info "Available: minimal, tidyverse, rstudio, publishing"
-        return 1
-    }
+    if [[ -n "$base_spec" ]]; then
+        base_image=$(resolve_base_arg "$base_spec") || return 1
+    elif [[ -n "${CONFIG_PROFILE_NAME:-}" ]]; then
+        base_image=$(get_profile_base_image "$CONFIG_PROFILE_NAME")
+    else
+        base_image="$ZZCOLLAB_DEFAULT_BASE_IMAGE"
+    fi
 
-    # Existing project → the handler decides what (if anything) to do and
-    # always returns; propagate its status.
     if is_workspace_initialized; then
-        _quickstart_existing_project "$profile" "$base_image"
+        _quickstart_existing_project "$base_spec" "$base_image" "$type_arg"
         return $?
+    fi
+
+    local type="${type_arg:-${CONFIG_ARCHETYPE:-analysis}}"
+    if ! is_project_type "$type"; then
+        log_error "Unknown type '$type' (valid: ${ZZCOLLAB_PROJECT_TYPES// /, })"
+        return 1
     fi
 
     # New project → full quickstart
@@ -2318,7 +2426,7 @@ cmd_quickstart() {
     echo "  zzcollab quickstart: $project_name"
     echo "═══════════════════════════════════════════════════════════"
     echo ""
-    echo "  Profile:    $profile"
+    echo "  Type:       $type"
     echo "  Base image: $base_image"
     echo ""
     echo "  This will create:"
@@ -2333,17 +2441,36 @@ cmd_quickstart() {
         return 0
     fi
 
-    # Step 1: Initialize project structure
+    # Step 1: Initialize project structure. ARCHETYPE drives the scaffold.
     echo ""
     log_info "Step 1/3: Creating project structure..."
     PKG_NAME=$(validate_package_name)
     export PKG_NAME
+    # The workflow set (zzc_workflow_archetype, github.sh) reads the type from
+    # ZZCOLLAB_ARCHETYPE / CONFIG_ARCHETYPE, so set all three before setup.
+    export ARCHETYPE="$type"
+    export ZZCOLLAB_ARCHETYPE="$type"
+    CONFIG_ARCHETYPE="$type"
     setup_project_safe || return 1
     log_success "Project structure created"
 
-    # Install zzvim-R graphics template for the tidyverse profile
-    # ('analysis' accepted as the deprecated alias).
-    if [[ "$profile" == "tidyverse" || "$profile" == "analysis" ]]; then
+    # Record type and base before the Dockerfile is generated: the PDF layers
+    # and the state record both read the type (get_needs_pdf,
+    # _zzc_write_state). A shortcut is stored by name, anything else as the
+    # untagged image.
+    config_set "type" "$type" true >/dev/null 2>&1 || true
+    CONFIG_ARCHETYPE="$type"
+    local base_value="$base_image"
+    [[ "$base_value" != */* ]] && base_value="library/$base_value"
+    if is_base_shortcut "$base_spec"; then
+        base_value="$base_spec"
+    elif [[ -z "$base_spec" ]] && is_base_shortcut "${CONFIG_PROFILE_NAME:-}"; then
+        base_value="$CONFIG_PROFILE_NAME"
+    fi
+    config_set "base" "$base_value" true >/dev/null 2>&1 || true
+
+    # Install zzvim-R graphics template on the tidyverse base.
+    if [[ "$base_image" == "rocker/tidyverse" ]]; then
         install_zzvimr_graphics_template || true
     fi
 
@@ -2355,13 +2482,12 @@ cmd_quickstart() {
     create_renv_lock_minimal "$r_version"
     log_success "renv.lock created (R $r_version)"
 
-    # Step 3: Generate Dockerfile with profile
+    # Step 3: Generate Dockerfile
     echo ""
     log_info "Step 3/3: Generating Dockerfile..."
     export BASE_IMAGE="$base_image"
-    config_set "profile-name" "$profile" true 2>/dev/null || true
     generate_dockerfile || return 1
-    log_success "Dockerfile created ($profile profile)"
+    log_success "Dockerfile created ($base_image)"
 
     # Summary and build prompt
     echo ""
@@ -2370,9 +2496,9 @@ cmd_quickstart() {
     echo "═══════════════════════════════════════════════════════════"
     echo ""
     echo "  Created:"
-    echo "    DESCRIPTION, R/, analysis/, tests/"
+    echo "    DESCRIPTION, R/, analysis/, tests/ ($type)"
     echo "    renv.lock (R $r_version)"
-    echo "    Dockerfile ($profile)"
+    echo "    Dockerfile ($base_image)"
     echo ""
 
     if [[ "${ZZCOLLAB_NO_BUILD:-false}" == "true" ]]; then
@@ -2427,7 +2553,7 @@ cmd_tools() {
             --force)         force="force"; shift ;;
             --no-hooks)      hooks="no"; shift ;;
             --fix-symlinks)  fix_symlinks="yes"; shift ;;
-            --archetype)     archetype="$2"; shift 2 ;;
+            --type|--archetype) archetype="$2"; shift 2 ;;
             -h|--help)
                 echo "Usage: zzcollab tools [--force] [--no-hooks]"
                 echo "       zzcollab tools --fix-symlinks [--archetype NAME]"
@@ -2448,7 +2574,7 @@ cmd_tools() {
 
     if [[ "$fix_symlinks" == "yes" ]]; then
         if [[ -z "$archetype" ]]; then
-            archetype="$(config_get archetype true 2>/dev/null || true)"
+            archetype="$(config_get type true 2>/dev/null || true)"
             archetype="${archetype:-blog}"
         fi
         local symlink_set
@@ -2601,6 +2727,10 @@ cmd_rm_docker() {
         log_info "No Docker files to remove"
         return 0
     fi
+
+    # An L3 stamp certifies the image that was rebuilt and tested; with the
+    # image definition gone it no longer holds.
+    _vrf_clear_verified
 
     # The render workflow self-adapts to artifact presence at run time, so with
     # the Dockerfile gone it falls back to a host render. Refresh it from the
@@ -2798,13 +2928,19 @@ Commands (can be combined):
   gitlab     Initialize git + create GitLab repo (forge: gitlab)
   push       Push Docker image to the configured registry (alias: dockerhub)
 
-Profiles (create a new project: init + renv + docker; to switch an
-existing project, use 'zzcollab docker --profile NAME'):
-  minimal       Base R, command-line only (~650MB)
-  tidyverse     Tidyverse data analysis (~1.2GB) - recommended
-  rstudio       RStudio Server (~980MB)
-  publishing    LaTeX/Quarto via rocker/verse
-  ('analysis' is a deprecated alias for 'tidyverse')
+Types (create a new project: init + renv + docker; add --base B):
+  analysis      Quarto analysis, HTML (default)
+  manuscript    R Markdown manuscript, PDF
+  book          Quarto book, PDF
+  package       R package
+  simulation    Simulation study
+  blog          Quarto blog post
+
+Bases (create a new project on that base; add --type T. To switch an
+existing project, use 'zzcollab docker --base NAME'):
+  minimal       rocker/r-ver, command-line only (~650MB)
+  tidyverse     rocker/tidyverse (~1.2GB) - default
+  rstudio       rocker/rstudio, RStudio Server (~980MB)
 
 Management:
   rebuild        Rebuild Docker image (uses content-addressable cache)
@@ -2830,9 +2966,12 @@ Global options (any position):
   -h, --help       Show this help
 
 Per-command options (must follow their command):
+  init:      --type <type>            Project type (default analysis)
+             --base <base>            Base shortcut or untagged image
   docker:    -b, --build              Build image after generating
-             -r, --profile <name>     Select profile (tidyverse, minimal, ...)
-             --base-image <img>       Override base image
+             --base <base>            Base shortcut or untagged image
+                                      (alias: --base-image; -r/--profile
+                                      is deprecated)
              --r-version <ver>        Pin R version
   push:      -t, --tag <tag>          Image tag (default: latest); alias: dockerhub
   github:    --private | --public     Repo visibility (default: private)
@@ -2848,14 +2987,16 @@ Note: -t is the DockerHub image tag, not team; set the team with
       'zzcollab config set dockerhub-account NAME'.
 
 Examples:
-  zzcollab tidyverse               # Quickstart: init + renv + docker (recommended)
-  zzcollab minimal                 # Quickstart with minimal profile
+  zzcollab analysis                # Quickstart: init + renv + docker (recommended)
+  zzcollab manuscript              # Quickstart a PDF manuscript on rocker/tidyverse
+  zzcollab manuscript --base rstudio  # ...on rocker/rstudio
+  zzcollab minimal                 # Quickstart on rocker/r-ver
   zzcollab init                    # Create zzcollab structure only
   zzcollab docker                  # Add Docker (auto-adds renv, init)
   zzcollab docker -b github        # Build image + create GitHub repo
   zzcollab rm docker               # Remove Docker files
   zzcollab menu                    # Interactive hub (change profile, add package, ...)
-  zzcollab docker --profile rstudio # Switch an existing project's profile
+  zzcollab docker --base rstudio   # Switch an existing project's base
 EOF
 }
 
@@ -2900,7 +3041,7 @@ _menu_change_profile() {
             minimal tidyverse rstudio) || return 0
     fi
     [[ -z "$new" ]] && return 0
-    cmd_docker --profile "$new"
+    cmd_docker --base "$new"
 }
 
 # Set a single config value (with the current value as the default).
@@ -3080,16 +3221,17 @@ main() {
 
             init)
                 shift
-                # Forward trailing flags (e.g. --force, --archetype X) so the
+                # Forward trailing flags (e.g. --force, --type X) so the
                 # guard's escape hatch is reachable; cmd_init parses leading
                 # flags, so consume them here before the next command. Flags that
-                # take a value (--archetype) consume the value too, else it would
-                # be misread as the next command.
+                # take a value (--type, --base) consume the value too, else it
+                # would be misread as the next command (a type such as
+                # 'manuscript' is itself a command).
                 cmd_init "$@"
                 commands_run=$((commands_run + 1))
                 while [[ $# -gt 0 ]] && [[ "$1" == -* ]]; do
                     case "$1" in
-                        --archetype) shift 2 ;;
+                        --archetype|--type|--base) shift 2 ;;
                         *) shift ;;
                     esac
                 done
@@ -3143,8 +3285,8 @@ main() {
                             tools_args+=("$1")
                             shift
                             ;;
-                        --archetype)
-                            tools_args+=("--archetype" "$2")
+                        --type|--archetype)
+                            tools_args+=("--type" "$2")
                             shift 2
                             ;;
                         *) break ;;
@@ -3170,7 +3312,7 @@ main() {
                             --format) render_args+=("--format" "$2"); shift 2 ;;
                             help|--help|-h) render_args+=("$1"); shift ;;
                             -*) break ;;
-                            init|renv|docker|git|github|gitlab|push|dockerhub|minimal|analysis|rstudio|tidyverse|publishing)
+                            init|renv|docker|git|github|gitlab|push|dockerhub|minimal|rstudio|tidyverse|analysis|manuscript|book|package|simulation|blog)
                                 break
                                 ;;
                             *)
@@ -3193,7 +3335,11 @@ main() {
                     case "$1" in
                         -r|--profile)
                             _warn_analysis_alias "${2:-}"
-                            docker_args+=("--profile" "$2")
+                            docker_args+=("--profile" "${2:-}")
+                            shift 2
+                            ;;
+                        --base)
+                            docker_args+=("--base" "${2:-}")
                             shift 2
                             ;;
                         -b|--build)
@@ -3208,11 +3354,9 @@ main() {
                             docker_args+=("$1" "$2")
                             shift 2
                             ;;
-                        # Profile names as implicit --profile ('analysis' is a
-                        # deprecated alias for 'tidyverse').
-                        minimal|tidyverse|analysis|rstudio|publishing)
-                            _warn_analysis_alias "$1"
-                            docker_args+=("--profile" "$1")
+                        # Base shortcuts as an implicit --base.
+                        minimal|tidyverse|rstudio)
+                            docker_args+=("--base" "$1")
                             shift
                             ;;
                         -*)
@@ -3286,17 +3430,19 @@ main() {
                 cmd_dockerhub "$dockerhub_tag"
                 commands_run=$((commands_run + 1))
                 ;;
-            # Standalone profile flag (same as profile name command)
+            # Standalone profile flag, the old spelling of a base command.
             -r|--profile)
                 shift
                 if [[ $# -eq 0 ]]; then
                     log_error "-r/--profile requires a name"
                     exit 1
                 fi
+                log_warn "'zzcollab --profile NAME' is deprecated; use 'zzcollab NAME' (e.g. zzcollab tidyverse)"
                 _warn_analysis_alias "$1"
                 local profile_name="$1"
                 shift
-                cmd_quickstart "$profile_name"
+                [[ "$profile_name" == analysis ]] && profile_name=tidyverse
+                cmd_quickstart "$profile_name" ""
                 commands_run=$((commands_run + 1))
                 ;;
 
@@ -3327,24 +3473,42 @@ main() {
                 done
                 ;;
 
-            # Profile names as standalone commands → full quickstart
-            # ('analysis' is a deprecated alias for 'tidyverse').
-            minimal|tidyverse|analysis|rstudio|publishing)
-                local profile_name="$1"
-                _warn_analysis_alias "$profile_name"
+            # Profile names as standalone commands: the base shortcuts, each a
+            # full quickstart on that base. Optional: --type TYPE.
+            minimal|tidyverse|rstudio)
+                local qs_base="$1" qs_type=""
                 shift
-                # The quickstart takes no flags. A trailing flag (e.g.
-                # --r-version) would otherwise be silently ignored after the
-                # project is scaffolded; reject it before doing any work. A
-                # trailing command (e.g. 'github') is still allowed to chain.
-                if [[ "${1:-}" == -* ]]; then
-                    log_error "'zzcollab $profile_name' does not take flags (got '$1')."
-                    log_info  "Pin the R version: 'zzcollab config set r-version X.Y.Z' then 'zzcollab $profile_name'."
-                    log_info  "Override the base image: 'zzcollab docker --base-image IMG'."
-                    exit 2
+                if [[ "${1:-}" == --type ]]; then
+                    qs_type="${2:-}"
+                    if ! is_project_type "$qs_type"; then
+                        log_error "Unknown type '$qs_type' (valid: ${ZZCOLLAB_PROJECT_TYPES// /, })"
+                        exit 2
+                    fi
+                    shift 2
                 fi
-                cmd_quickstart "$profile_name"
+                _check_bare_trailing "$qs_base" "--type TYPE" "${1:-}" || exit 2
+                cmd_quickstart "$qs_base" "$qs_type"
                 commands_run=$((commands_run + 1))
+                ;;
+
+            # Project types as standalone commands, each a full quickstart on
+            # the configured or default base. Optional: --base BASE.
+            analysis|manuscript|book|package|simulation|blog)
+                local qs_type="$1" qs_base=""
+                shift
+                if [[ "${1:-}" == --base ]]; then
+                    qs_base="${2:-}"
+                    resolve_base_arg "$qs_base" >/dev/null || exit 2
+                    shift 2
+                fi
+                _check_bare_trailing "$qs_type" "--base BASE" "${1:-}" || exit 2
+                cmd_quickstart "$qs_base" "$qs_type"
+                commands_run=$((commands_run + 1))
+                ;;
+
+            publishing)
+                _publishing_removed_error
+                exit 2
                 ;;
 
             # Other commands that pass through

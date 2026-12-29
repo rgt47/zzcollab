@@ -58,14 +58,16 @@ readonly ZZCOLLAB_CONFIG_SYSTEM="${ZZCOLLAB_CONFIG_SYSTEM:-/etc/zzcollab/config.
 # Single source of truth for the zzcollab version. The CLI --version, the
 # template stamp, and the R package DESCRIPTION all track this number.
 # install.sh rewrites ZZCOLLAB_VERSION in the installed copy.
-readonly ZZCOLLAB_VERSION="0.4.3"
+readonly ZZCOLLAB_VERSION="0.5.0"
 readonly ZZCOLLAB_TEMPLATE_VERSION="$ZZCOLLAB_VERSION"
 # rocker/tidyverse rather than rocker/r-ver: it is the only rocker base that
 # ships pandoc, Quarto and the tidyverse while also publishing an arm64
 # variant, so the default works natively on Apple Silicon. rocker/verse has
 # no arm64 image, and running it under QEMU kills pandoc outright (the
-# Haskell runtime hits unimplemented syscalls). Note this default pulls in
-# the TeX Live install step, since that is keyed on a verse/tidyverse base.
+# Haskell runtime hits unimplemented syscalls). TeX Live is not keyed on the
+# base: it is installed when the project needs PDF (get_needs_pdf) and the
+# base lacks it. Every fallback that resolves a base image with no profile
+# configured uses this value.
 readonly ZZCOLLAB_DEFAULT_BASE_IMAGE="rocker/tidyverse"
 readonly ZZCOLLAB_DEFAULT_R_VERSION="4.6.0"
 # Package versions for the minimal starter renv.lock. Bumped per release to

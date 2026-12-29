@@ -104,7 +104,8 @@ def rocker_os_slug(r_version: str) -> tuple[str, str]:
     Ubuntu (codename, release) of the rocker/r-ver image for an R version.
     Boundaries fall inside minor releases, from the FROM line of each
     dockerfiles/r-ver_<version>.Dockerfile in rocker-org/rocker-versioned2:
-    4.0.0-4.2.1 focal, 4.2.2-4.4.1 jammy, 4.4.2 and later noble.
+    4.0.0-4.2.1 focal, 4.2.2-4.4.1 jammy, 4.4.2-4.6.1 noble,
+    4.6.2 and later resolute.
     """
     parts = r_version.split(".")
     try:
@@ -116,7 +117,9 @@ def rocker_os_slug(r_version: str) -> tuple[str, str]:
         return "focal", "20.04"
     if v < (4, 4, 2):
         return "jammy", "22.04"
-    return "noble", "24.04"
+    if v < (4, 6, 2):
+        return "noble", "24.04"
+    return "resolute", "26.04"
 
 
 def base_image_os_slug(dockerfile_path: str) -> tuple[str, str]:

@@ -115,13 +115,11 @@ libraries, and R packages. Select one with `zzc <profile>`:
 | `minimal` | rocker/r-ver | ~650 MB | Essential development (CLI only) |
 | `tidyverse` | rocker/tidyverse | ~1.2 GB | Data analysis with tidyverse |
 | `rstudio` | rocker/rstudio | ~980 MB | RStudio Server development |
-| `publishing` | rocker/verse | ~4.2 GB | Manuscript rendering (rmarkdown, bookdown, LaTeX) |
 
-The `tidyverse` profile was formerly named `analysis`; `analysis` is retained
-as a deprecated alias. The `publishing` profile is capability-adaptive: it
-renders PDF by default when a LaTeX toolchain is present and falls back to HTML
-otherwise. Its LaTeX package closure is pre-baked into the image at build time,
-so PDF rendering needs no runtime install.
+Each profile is a base shortcut (`zzc tidyverse`, `--base tidyverse`). The
+project type is chosen separately (`zzc manuscript`, `--type manuscript`). A
+type that renders PDF (manuscript, book) adds a TeX layer at build time on any
+rocker base; the former `publishing` profile (rocker/verse) was removed.
 
 For other specialized environments, build from a base image instead of a
 profile (see [Custom Composition](#custom-composition)):
@@ -133,7 +131,7 @@ profile (see [Custom Composition](#custom-composition)):
 
 ```bash
 zzc tidyverse                   # new project with tidyverse
-zzc publishing                  # manuscript rendering (PDF-adaptive)
+zzc manuscript                  # PDF manuscript on rocker/tidyverse
 zzc list profiles               # show all profiles with descriptions
 ```
 
@@ -769,7 +767,6 @@ Solution: make check-system-deps
 **AMD64-only profiles (run under emulation):**
 
 - `tidyverse` (rocker/tidyverse)
-- `publishing` (rocker/verse)
 
 **Specialized base images (run under emulation on ARM64):**
 
