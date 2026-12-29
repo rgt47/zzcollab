@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="index.html">zzcollab</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">0.4.2</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">0.5.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -50,7 +50,7 @@
 
 <p>Version history for the zzcollab CLI and template framework. R package release notes are in <code>NEWS.md</code>. History prior to the 0.1.0 re-baseline is archived in <code>CHANGELOG-2.x.md</code>.</p>
 <hr><div class="section level2">
-<h2 id="unreleased">Unreleased<a class="anchor" aria-label="anchor" href="#unreleased"></a></h2>
+<h2 id="id_050-2026-12-29">0.5.0 (2026-12-29)<a class="anchor" aria-label="anchor" href="#id_050-2026-12-29"></a></h2>
 <div class="section level3">
 <h3 id="changed">Changed<a class="anchor" aria-label="anchor" href="#changed"></a></h3>
 <ul><li>
@@ -77,6 +77,8 @@
 <div class="section level3">
 <h3 id="fixed">Fixed<a class="anchor" aria-label="anchor" href="#fixed"></a></h3>
 <ul><li>
+<strong><code>render-report.yml</code> renders each report in its own R process.</strong> The workflow rendered every report in one process. Some packages add their LaTeX dependencies only when they are first loaded, and kableExtra is one of them. The first report received the dependencies. Later reports stopped with an undefined control sequence such as <code>\multirow</code>. The Nix, container and host steps now start one <code>Rscript</code> process per report. A failed report still does not stop the others, and the step still exits 1 if any report failed.</li>
+<li>
 <strong>Non-rocker base images build.</strong> The generated Dockerfile wrote to rocker’s fixed R paths (<code>/usr/local/lib/R/etc/Rprofile.site</code>, <code>/usr/local/lib/R/site-library</code>), so a base such as <code>r-base</code> failed at its second step. The site profile is now located with <code>R RHOME</code> and the site library with <code>.Library.site</code>. A non-rocker base also gets the dated PPM snapshot as source packages (rocker’s Ubuntu binaries may not load on another distribution), with renv’s binary-URL rewriting disabled (<code>RENV_CONFIG_PPM_ENABLED=FALSE</code>), and the build headers the dev tooling needs (<code>libxml2-dev</code>, <code>libuv1-dev</code>, <code>pkg-config</code>). Debian- and Ubuntu-based images with R are supported; PDF output still requires a rocker base.</li>
 <li>
 <strong><code>.zzcollab-state</code> records a config <code>pdf</code> override.</strong> After <code>zzc config set-local pdf true</code>, regeneration used the config value but the state kept the old <code>pdf=false</code>.</li>
