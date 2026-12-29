@@ -87,6 +87,10 @@
 <li>
 <strong>One default base image.</strong> With no profile configured, adding Docker during <code>zzc init</code> (the feature wizard) produced <code>rocker/r-ver</code>, while a later <code>zzc docker</code> produced <code>rocker/tidyverse</code>. Every path now falls back to <code>ZZCOLLAB_DEFAULT_BASE_IMAGE</code> (<code>rocker/tidyverse</code>).</li>
 <li>
+<strong>R 4.6.2 and later map to Ubuntu 26.04.</strong> rocker/r-ver moved from <code>noble</code> to <code>resolute</code> at R 4.6.2, but <code>get_ubuntu_codename</code> and <code>check-binaries.py</code> still returned <code>noble</code>. Projects on R 4.6.2 therefore requested binary packages for the wrong Ubuntu release. A test now checks that the two copies of the mapping agree.</li>
+<li>
+<strong>Quickstart vignettes name the correct starter files.</strong> They said that <code>analysis</code> and <code>blog</code> projects start from <code>report.Rmd</code>. Both start from <code>analysis/report/index.qmd</code>. The prompt they show now includes <code>book</code>.</li>
+<li>
 <strong><code>zzc status</code> no longer reports L3 for an environment that is gone.</strong> The <code>verified</code> stamp written by <code>zzc verify --full</code> survived <code>zzc rm docker</code> and <code>zzc rm nix</code>, and status promoted any stamped workspace to L3, so a workspace with no pinned environment still read as verified. Both removals now clear the stamp, and status reports L3 only on top of L2; a stamp found below L2 is reported as not applying.</li>
 <li>
 <strong>The shell-test workflow failed open.</strong> <code>shell-tests.yml</code> piped the suite through <code>tee</code> in the default run shell, which has no <code>pipefail</code>, so the step took <code>tee</code>’s exit status and passed while 15 tests failed. The step now runs under <code>shell: bash</code> (<code>-eo pipefail</code>).</li>
@@ -109,6 +113,10 @@
 <strong><code>analysis</code> projects get Quarto</strong> when the base lacks it, since the starter is a Quarto document (a no-op on rocker/tidyverse).</li>
 <li>
 <strong>CI:</strong> removed the <code>security-scan.yml</code> step and the <code>benchmarks.yml</code> job that inspected a root <code>renv.lock</code>, which no longer exists; both were no-ops.</li>
+<li>
+<strong>CI:</strong> the Trivy job scans <code>rocker/r-ver:4.6.2</code> instead of 4.4.0 and reports findings without failing. Most findings are in the upstream base image. They still reach the repository’s Security tab.</li>
+<li>
+<strong>CI:</strong> a failed shell test prints up to 50 lines of output, up from 5.</li>
 <li>
 <strong>The <code>analysis</code> starter is HTML only.</strong> <code>analysis/report/index.qmd</code> no longer declares a <code>pdf</code> format, which the analysis type’s image could not render without TeX. To add PDF, declare the format and run <code>zzc config set-local pdf true</code>. Existing projects are unchanged.</li>
 <li>

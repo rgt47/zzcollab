@@ -138,13 +138,14 @@ folder) and asks two questions.</p>
 <span id="cb3-2"><a href="#cb3-2" tabindex="-1"></a><span class="ex">zzc</span> init</span></code></pre></div>
 <p>The first question is the <strong>archetype</strong>, the project
 type, which shapes the starter layout:</p>
-<pre><code>Archetype [analysis/manuscript/package/simulation/blog] (default analysis):</code></pre>
+<pre><code>Project type [analysis/manuscript/book/package/simulation/blog] (default analysis):</code></pre>
 <ul>
 <li>
-<code>manuscript</code>, <code>analysis</code>, and
-<code>blog</code> scaffold a report
-(<code>analysis/report/report.Rmd</code>); <code>blog</code> also gets
-an <code>analysis/posts/</code> directory.</li>
+<code>manuscript</code> scaffolds
+<code>analysis/report/report.Rmd</code>. <code>analysis</code>,
+<code>book</code>, and <code>blog</code> scaffold
+<code>analysis/report/index.qmd</code>. A <code>blog</code> also links
+it as <code>index.qmd</code> in the project root.</li>
 <li>
 <code>package</code> and <code>simulation</code> do not scaffold a
 report; <code>simulation</code> gets a seeded, parallel-ready starter
