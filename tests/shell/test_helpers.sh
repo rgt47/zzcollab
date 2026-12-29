@@ -213,7 +213,7 @@ print_result() {
 # files so the runner loop is defined once.
 run_test_suite() {
     local test_func output
-    local passed=0 failed=0
+    local passed=0 failed=0 skipped=0
 
     for test_func in $(declare -F | awk '$3 ~ /^test_/ {print $3}'); do
         # Capture without tripping `set -e`: a failing test makes the command
@@ -226,8 +226,10 @@ run_test_suite() {
             failed=$((failed + 1))
             echo "$output" | head -5
         elif echo "$output" | grep -q "^SKIP:"; then
-            print_result "$test_func (SKIPPED)" 0
-            passed=$((passed + 1))
+            # A skip is reported separately; counting it as a pass would let
+            # a test that never ran look like coverage.
+            echo "  SKIPPED: $test_func"
+            skipped=$((skipped + 1))
         else
             print_result "$test_func" 0
             passed=$((passed + 1))
@@ -235,6 +237,6 @@ run_test_suite() {
     done
 
     echo ""
-    echo "  Results: $passed passed, $failed failed"
+    echo "  Results: $passed passed, $failed failed, $skipped skipped"
     [[ "$failed" -eq 0 ]]
 }

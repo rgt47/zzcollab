@@ -1,3 +1,11 @@
+# zzcollab (development version)
+
+* `init_project()` no longer accepts `profile = 'publishing'`; the CLI
+  removed that profile (a project that renders PDF gets TeX at build
+  time on any rocker base). `profile = 'analysis'` still works: it runs
+  `zzcollab analysis`, now an analysis-type project on the default
+  rocker/tidyverse base (see `CHANGELOG.md`).
+
 # zzcollab 0.4.2
 
 No R package changes; the CLI raises its zzrenvcheck minimum to

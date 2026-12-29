@@ -15,69 +15,229 @@ load_module_for_testing "core.sh"
 load_module_for_testing "docker.sh"
 
 ##############################################################################
-# TEST: get_base_image_tools
+# TEST: is_rocker_base_image (advisory only; capability is probed at build)
 ##############################################################################
 
-test_base_image_tools_rver_no_pandoc() {
-  local result
-  result=$(get_base_image_tools "rocker/r-ver:4.4.0")
-  assert_equals "false" "$result" \
-    "r-ver image should not have pandoc"
-}
-
-test_base_image_tools_tidyverse_has_pandoc() {
-  local result
-  result=$(get_base_image_tools "rocker/tidyverse:4.4.0")
-  assert_equals "true" "$result" \
-    "tidyverse image should have pandoc"
-}
-
-test_base_image_tools_verse_has_pandoc() {
-  local result
-  result=$(get_base_image_tools "rocker/verse:4.4.0")
-  assert_equals "true" "$result" \
-    "verse image should have pandoc"
-}
-
-test_base_image_tools_rstudio_has_pandoc() {
-  local result
-  result=$(get_base_image_tools "rocker/rstudio:4.4.0")
-  assert_equals "true" "$result" \
-    "rstudio image should have pandoc"
-}
-
-test_base_image_tools_shiny_has_pandoc() {
-  local result
-  result=$(get_base_image_tools "rocker/shiny:4.4.0")
-  assert_equals "true" "$result" \
-    "shiny image should have pandoc"
-}
-
-test_base_image_tools_custom_no_pandoc() {
-  local result
-  result=$(get_base_image_tools "myrepo/custom:latest")
-  assert_equals "false" "$result" \
-    "custom image should not have pandoc"
+test_is_rocker_base_image() {
+  assert_true "is_rocker_base_image rocker/tidyverse:4.6.0" \
+    "rocker/tidyverse is a rocker base"
+  assert_true "is_rocker_base_image docker.io/rocker/r-ver:4.6.0" \
+    "a docker.io-qualified rocker image is a rocker base"
+  assert_false "is_rocker_base_image myrepo/custom:latest" \
+    "a custom image is not a rocker base"
 }
 
 ##############################################################################
-# TEST: generate_tools_install
+# TEST: generate_tools_install emits build-time-probed layers
 ##############################################################################
 
-test_tools_install_rver_includes_pandoc() {
-  local result
-  result=$(generate_tools_install "rocker/r-ver:4.4.0")
-  assert_output_contains "$result" "pandoc" \
-    "r-ver should include pandoc install"
+# Extract a 'RUN <<'NAME'' heredoc body from generated Dockerfile text.
+_heredoc_body() {
+  printf '%s\n' "$1" | sed -n "/^RUN <<'$2'\$/,/^$2\$/p" | sed '1d;$d'
 }
 
-test_tools_install_tidyverse_no_pandoc() {
-  local result
-  result=$(generate_tools_install "rocker/tidyverse:4.4.0")
-  if echo "$result" | grep -q "Install pandoc"; then
-    echo "FAIL: tidyverse should not install pandoc (already has it)" >&2
+# Extract the pandoc RUN command, without the RUN keyword.
+_pandoc_run() {
+  printf '%s\n' "$1" |
+    sed -n '/^RUN if ! command -v pandoc/,/^    fi$/p' | sed '1s/^RUN //'
+}
+
+# A PATH holding only logging stubs, so a guard body can run on the host
+# without touching it. Every stubbed command appends its name to calls.log.
+_stub_path() {
+  local dir="$1" cmd
+  mkdir -p "$dir"
+  shift
+  for cmd in "$@"; do
+    printf '#!/bin/sh\necho %s >> "%s/calls.log"\n' "$cmd" "$dir" > "$dir/$cmd"
+    chmod +x "$dir/$cmd"
+  done
+}
+
+test_tools_install_pandoc_layer_on_every_base() {
+  local base out
+  for base in rocker/r-ver:4.6.0 rocker/tidyverse:4.6.0 myrepo/custom:1; do
+    out=$(CONFIG_PDF=false generate_tools_install "$base" 2>/dev/null)
+    assert_output_contains "$out" "if ! command -v pandoc" \
+      "pandoc layer is probed at build time on $base"
+  done
+}
+
+test_pandoc_guard_skips_when_present_and_installs_when_absent() {
+  setup_test
+  local out body
+  out=$(CONFIG_PDF=false generate_tools_install "rocker/r-ver:4.6.0" 2>/dev/null)
+  body=$(_pandoc_run "$out")
+  assert_output_contains "$body" "apt-get install" "extracted the pandoc RUN"
+
+  _stub_path "$TEST_TEMP_DIR/has" apt-get rm pandoc
+  PATH="$TEST_TEMP_DIR/has" /bin/sh -c "$body"
+  assert_false "[[ -s $TEST_TEMP_DIR/has/calls.log ]]" \
+    "pandoc present: no apt-get call"
+
+  _stub_path "$TEST_TEMP_DIR/lacks" apt-get rm
+  PATH="$TEST_TEMP_DIR/lacks" /bin/sh -c "$body"
+  assert_true "grep -q apt-get $TEST_TEMP_DIR/lacks/calls.log" \
+    "pandoc absent: apt-get installs it"
+  teardown_test
+}
+
+test_tools_install_no_tex_without_pdf() {
+  local out
+  out=$(CONFIG_PDF=false CONFIG_ARCHETYPE=analysis \
+    generate_tools_install "rocker/tidyverse:4.6.0" 2>/dev/null)
+  if printf '%s\n' "$out" | grep -q -e TEXCHECK -e install_texlive; then
+    echo "FAIL: a project without pdf must not get TeX layers" >&2
     return 1
   fi
+}
+
+# verse is no longer special-cased by name: the install layer is emitted
+# and exits early inside the image when tlmgr is already present.
+test_tools_install_pdf_layers_on_any_base() {
+  local base out
+  for base in rocker/tidyverse:4.6.0 rocker/verse:4.6.0; do
+    out=$(CONFIG_PDF=true generate_tools_install "$base" 2>/dev/null)
+    assert_output_contains "$out" "RUN <<'TEXCHECK'" \
+      "pdf on $base emits the rocker check"
+    assert_output_contains "$out" "/rocker_scripts/install_texlive.sh" \
+      "pdf on $base emits the guarded TeX install"
+    assert_output_contains "$out" "if [(]!requireNamespace[(]p, quietly = TRUE[)][)]" \
+      "pdf on $base installs curl and bookdown only when missing"
+  done
+}
+
+test_tools_install_rocker_check_precedes_tool_layers() {
+  local out check_line pandoc_line
+  out=$(CONFIG_PDF=true generate_tools_install "rocker/tidyverse:4.6.0" 2>/dev/null)
+  check_line=$(printf '%s\n' "$out" | grep -n "RUN <<'TEXCHECK'" | cut -d: -f1)
+  pandoc_line=$(printf '%s\n' "$out" | grep -n "command -v pandoc" | head -1 | cut -d: -f1)
+  assert_true "[[ -n '$check_line' && -n '$pandoc_line' ]]" \
+    "both the rocker check and the pandoc layer are emitted"
+  assert_true "[[ $check_line -lt $pandoc_line ]]" \
+    "the rocker check runs before the pandoc layer"
+}
+
+test_texcheck_guard_behavior() {
+  setup_test
+  if [[ -e /usr/local/texlive/bin/linux/tlmgr || -e /rocker_scripts/install_texlive.sh ]]; then
+    echo "  SKIP: host has a TeX Live or rocker tree at the probed paths"
+    teardown_test
+    return 0
+  fi
+  local out body rc
+  out=$(CONFIG_PDF=true generate_tools_install "myrepo/custom:1" 2>/dev/null)
+  body=$(_heredoc_body "$out" TEXCHECK)
+
+  _stub_path "$TEST_TEMP_DIR/none"
+  rc=0
+  PATH="$TEST_TEMP_DIR/none" /bin/sh -c "$body" 2>"$TEST_TEMP_DIR/err" || rc=$?
+  assert_equals "1" "$rc" "no TeX and no rocker script: the build fails"
+  assert_true "grep -q 'requires a rocker base image' $TEST_TEMP_DIR/err" \
+    "the failure names the rocker requirement"
+
+  # tlmgr on PATH outside rocker's layout is not accepted.
+  _stub_path "$TEST_TEMP_DIR/tex" tlmgr
+  rc=0
+  PATH="$TEST_TEMP_DIR/tex" /bin/sh -c "$body" 2>/dev/null || rc=$?
+  assert_equals "1" "$rc" "tlmgr outside /usr/local/texlive is rejected"
+
+  # A rocker TeX tree passes. Point the probe at a fake tree, since the
+  # real path cannot be created without root.
+  mkdir -p "$TEST_TEMP_DIR/texlive/bin/linux"
+  _stub_path "$TEST_TEMP_DIR/texlive/bin/linux" tlmgr
+  rc=0
+  PATH="$TEST_TEMP_DIR/none" /bin/sh -c \
+    "${body//\/usr\/local\/texlive/$TEST_TEMP_DIR/texlive}" || rc=$?
+  assert_equals "0" "$rc" "a base with rocker's TeX tree passes the check"
+  teardown_test
+}
+
+test_texlive_install_skips_when_tlmgr_present() {
+  setup_test
+  local out body rc
+  out=$(CONFIG_PDF=true generate_tools_install "rocker/verse:4.6.0" 2>/dev/null)
+  body=$(_heredoc_body "$out" TEXLIVE)
+  assert_output_contains "$body" "install_texlive.sh" \
+    "extracted the TeX install layer emitted for verse"
+  mkdir -p "$TEST_TEMP_DIR/texlive/bin/linux"
+  _stub_path "$TEST_TEMP_DIR/texlive/bin/linux" tlmgr
+  _stub_path "$TEST_TEMP_DIR/tools" apt-get wget
+  rc=0
+  PATH="$TEST_TEMP_DIR/tools" /bin/sh -c \
+    "${body//\/usr\/local\/texlive/$TEST_TEMP_DIR/texlive}" \
+    > "$TEST_TEMP_DIR/out" || rc=$?
+  assert_equals "0" "$rc" "TeX install layer exits cleanly when TeX is present"
+  assert_false "[[ -s $TEST_TEMP_DIR/tools/calls.log ]]" \
+    "no apt-get or wget call when TeX is present"
+  teardown_test
+}
+
+test_tools_install_pdf_utilities_layer() {
+  local out
+  out=$(CONFIG_PDF=true CONFIG_ARCHETYPE=manuscript \
+    generate_tools_install "rocker/tidyverse:4.6.0" 2>/dev/null)
+  assert_output_contains "$out" "command -v qpdf" "pdf project probes qpdf"
+  assert_output_contains "$out" "command -v gs" "pdf project probes ghostscript"
+  out=$(CONFIG_PDF=false CONFIG_ARCHETYPE=package \
+    generate_tools_install "rocker/tidyverse:4.6.0" 2>/dev/null)
+  assert_output_contains "$out" "command -v qpdf" "package type probes qpdf"
+  if printf '%s\n' "$out" | grep -q "command -v gs"; then
+    echo "FAIL: package type should not install ghostscript" >&2
+    return 1
+  fi
+  out=$(CONFIG_PDF=false CONFIG_ARCHETYPE=simulation \
+    generate_tools_install "rocker/tidyverse:4.6.0" 2>/dev/null)
+  if printf '%s\n' "$out" | grep -q "command -v qpdf"; then
+    echo "FAIL: simulation type should not install qpdf" >&2
+    return 1
+  fi
+}
+
+test_pdf_utilities_guard_behavior() {
+  setup_test
+  local out body
+  out=$(CONFIG_PDF=true CONFIG_ARCHETYPE=manuscript \
+    generate_tools_install "rocker/tidyverse:4.6.0" 2>/dev/null)
+  body=$(printf '%s\n' "$out" |
+    sed -n "/^RUN pkgs=''/,/^    fi$/p" | sed '1s/^RUN //')
+  assert_output_contains "$body" "apt-get install" "extracted the utilities RUN"
+  _stub_path "$TEST_TEMP_DIR/has" apt-get rm qpdf gs
+  PATH="$TEST_TEMP_DIR/has" /bin/sh -c "$body"
+  assert_false "[[ -s $TEST_TEMP_DIR/has/calls.log ]]" \
+    "both present: no apt-get call"
+  _stub_path "$TEST_TEMP_DIR/lacks" apt-get rm qpdf
+  PATH="$TEST_TEMP_DIR/lacks" /bin/sh -c "$body"
+  assert_true "grep -q apt-get $TEST_TEMP_DIR/lacks/calls.log" \
+    "ghostscript absent: apt-get installs it"
+  teardown_test
+}
+
+test_tools_install_analysis_gets_quarto_layer() {
+  local out
+  out=$(CONFIG_PDF=false CONFIG_ARCHETYPE=analysis \
+    generate_tools_install "rocker/r-ver:4.6.0" 2>/dev/null)
+  assert_output_contains "$out" "if ! command -v quarto" \
+    "analysis renders a Quarto starter, so it gets the Quarto layer"
+}
+
+test_tools_install_build_headers_only_off_rocker() {
+  local out
+  out=$(CONFIG_PDF=false generate_tools_install "r-base" 2>/dev/null)
+  assert_output_contains "$out" "libuv1-dev" "non-rocker base gets build headers"
+  out=$(CONFIG_PDF=false generate_tools_install "rocker/r-ver:4.6.0" 2>/dev/null)
+  if printf '%s\n' "$out" | grep -q "libuv1-dev"; then
+    echo "FAIL: rocker bases use binaries and need no build headers" >&2
+    return 1
+  fi
+}
+
+test_tools_install_quarto_layer_is_probed() {
+  local out
+  out=$(CONFIG_PDF=false CONFIG_ARCHETYPE=blog \
+    generate_tools_install "rocker/tidyverse:4.6.0" 2>/dev/null)
+  assert_output_contains "$out" "if ! command -v quarto" \
+    "blog gets a build-time-probed Quarto layer, whatever the base name"
 }
 
 test_tools_install_always_has_languageserver() {
@@ -87,11 +247,14 @@ test_tools_install_always_has_languageserver() {
     "should always install languageserver"
 }
 
-test_tools_install_always_has_yaml() {
+test_tools_install_excludes_project_packages() {
+  # Project packages such as yaml and here are dependencies declared in
+  # DESCRIPTION and restored from renv.lock; the tools layer must not
+  # install them outside the lockfile (see generate_tools_install).
   local result
   result=$(generate_tools_install "rocker/r-ver:4.4.0")
-  assert_output_contains "$result" "yaml" \
-    "should always install yaml package"
+  assert_false "grep -q \"'yaml'\" <<< \"\$result\"" \
+    "tools install must not install the project package yaml"
 }
 
 test_tools_install_analysis_no_tinytex() {
@@ -445,6 +608,60 @@ test_digest_resolution_uses_configured_runtime() {
   rm -f "$calls"
 }
 
+# generate_dockerfile wires the probe in: the image is pulled first, probed
+# without pulling again, and its own codename (jammy here, not the noble the
+# R version maps to) chooses the binary repository. $1 is the reply of the
+# stubbed probe ('jammy', '' for a plain image, or 'fail' for no image).
+_generate_with_probe() {
+  CALLS="$2" PROBE="$1" bash -c '
+    source "$ZZCOLLAB_LIB_DIR/constants.sh"
+    source "$ZZCOLLAB_LIB_DIR/core.sh"
+    for m in config.sh status.sh docker.sh; do source "$ZZCOLLAB_MODULES_DIR/$m"; done
+    docker() {
+      echo "docker $*" >> "$CALLS"
+      case "$1" in
+        pull) return 0 ;;
+        inspect) echo "docker.io/myorg/r-team@sha256:feed"; return 0 ;;
+        run) [[ "$PROBE" == fail ]] && return 125; [[ -n "$PROBE" ]] && echo "$PROBE"; return 0 ;;
+      esac
+    }
+    export VERBOSITY_LEVEL=0 BASE_IMAGE=myorg/r-team R_VERSION=4.6.0 ZZCOLLAB_NO_BUILD=true
+    generate_dockerfile > /dev/null 2>&1 || echo "rc=$?"
+    cat Dockerfile 2> /dev/null || true
+  '
+}
+
+test_generate_dockerfile_probes_rocker_derived_base() {
+  setup_test
+  printf '{"R":{"Version":"4.6.0"},"Packages":{}}\n' > renv.lock
+  printf 'Package: genfx\nVersion: 0.1.0\n' > DESCRIPTION
+  local out calls
+  calls="$TEST_TEMP_DIR/calls.log"
+
+  out=$(_generate_with_probe jammy "$calls")
+  assert_true "grep -q 'cran/__linux__/jammy/' <<< \"\$out\"" \
+    "the probed codename, not the R-version map, picks the binaries"
+  assert_false "grep -q 'libuv1-dev' <<< \"\$out\"" \
+    "no build headers for a rocker-derived base"
+  assert_true "grep -q '^docker run .*--pull=never.* myorg/r-team:4.6.0' '$calls'" \
+    "the probe runs the pulled image without pulling again"
+  assert_true "awk '/^docker pull/{p=NR} /^docker run/{r=NR} END{exit !(p && r && p < r)}' '$calls'" \
+    "the image is pulled before it is probed"
+
+  rm -f "$calls" Dockerfile
+  out=$(_generate_with_probe "" "$calls")
+  assert_true "grep -q 'RENV_CONFIG_PPM_ENABLED=FALSE' <<< \"\$out\"" \
+    "an image without /rocker_scripts builds from source"
+
+  rm -f "$calls" Dockerfile
+  out=$(_generate_with_probe fail "$calls")
+  assert_true "grep -q 'RENV_CONFIG_PPM_ENABLED=FALSE' <<< \"\$out\"" \
+    "an image that cannot be probed builds from source"
+  assert_equals "2" "$(grep -c '^docker run' "$calls")" \
+    "a failed amd64 probe is retried on the native platform"
+  teardown_test
+}
+
 test_dockerfile_pins_blas_threads() {
   setup_test
   printf '{"R":{"Version":"4.5.0"},"Packages":{}}\n' > renv.lock
@@ -540,6 +757,77 @@ EOF
     return 1
   fi
   teardown_test
+}
+
+##############################################################################
+# TEST: rocker-derived bases (team images built on rocker) get rocker binaries
+##############################################################################
+
+# A stub container runtime that prints $1 for any command, standing in for a
+# probe of an image's /rocker_scripts and /etc/os-release.
+_stub_runtime() {
+  local dir="$1" reply="$2"
+  mkdir -p "$dir"
+  printf '#!/bin/sh\necho "%s"\n' "$reply" > "$dir/docker"
+  chmod +x "$dir/docker"
+}
+
+test_rocker_base_codename_by_name_and_probe() {
+  setup_test
+  assert_equals "noble" "$(rocker_base_codename rocker/r-ver 4.6.0)" \
+    "a rocker/* name maps from the R version without a probe"
+  assert_equals "" \
+    "$(CONFIG_DOCKER_RUNTIME=zzc-no-such-runtime rocker_base_codename myorg/r-team 4.6.0)" \
+    "no runtime: a non-rocker name is treated as non-rocker"
+  _stub_runtime "$TEST_TEMP_DIR/rocker" "jammy"
+  assert_equals "jammy" \
+    "$(PATH="$TEST_TEMP_DIR/rocker:$PATH" CONFIG_DOCKER_RUNTIME=docker rocker_base_codename myorg/r-team 4.6.0)" \
+    "a probed rocker-derived image reports its own Ubuntu codename"
+  _stub_runtime "$TEST_TEMP_DIR/plain" ""
+  assert_equals "" \
+    "$(PATH="$TEST_TEMP_DIR/plain:$PATH" CONFIG_DOCKER_RUNTIME=docker rocker_base_codename library/r-base 4.6.0)" \
+    "an image without /rocker_scripts is not rocker-derived"
+  teardown_test
+}
+
+test_rocker_derived_dockerfile_uses_binaries_and_guard() {
+  setup_test
+  cd "$TEST_TEMP_DIR"
+  ZZCOLLAB_TEMPLATE_VERSION=test PPM_SNAPSHOT=2026-01-01 generate_dockerfile_inline \
+    "myorg/r-team" "4.6.0" "" "" "" "" "jammy" > /dev/null 2>&1
+  assert_true "grep -q 'cran/__linux__/jammy/2026-01-01' Dockerfile" \
+    "a rocker-derived base gets the binary repository for its codename"
+  assert_false "grep -q 'RENV_CONFIG_PPM_ENABLED=FALSE' Dockerfile" \
+    "a rocker-derived base keeps renv's binary handling"
+  assert_true "grep -q '/rocker_scripts' Dockerfile" \
+    "a rocker-derived base gets a build-time ancestry guard"
+  assert_true "grep -qF \"!= 'jammy'\" Dockerfile" \
+    "the guard checks the detected codename"
+  teardown_test
+}
+
+test_non_rocker_dockerfile_stays_source_without_codename() {
+  setup_test
+  cd "$TEST_TEMP_DIR"
+  ZZCOLLAB_TEMPLATE_VERSION=test PPM_SNAPSHOT=2026-01-01 generate_dockerfile_inline \
+    "library/r-base" "4.6.0" "" "" "" "" > /dev/null 2>&1
+  assert_true "grep -q 'packagemanager.posit.co/cran/2026-01-01' Dockerfile" \
+    "a non-rocker base gets the source snapshot"
+  assert_true "grep -q 'RENV_CONFIG_PPM_ENABLED=FALSE' Dockerfile" \
+    "a non-rocker base turns off renv's binary rewriting"
+  assert_false "grep -q '/rocker_scripts' Dockerfile" \
+    "no ancestry guard for a non-rocker base"
+  teardown_test
+}
+
+test_tools_install_no_headers_for_rocker_derived() {
+  local out
+  out=$(CONFIG_PDF=false generate_tools_install "myorg/r-team" true 2>/dev/null)
+  assert_false "grep -q libuv1-dev <<< \"\$out\"" \
+    "a rocker-derived base installs binaries, so needs no build headers"
+  out=$(CONFIG_PDF=false generate_tools_install "myorg/r-team" false 2>/dev/null)
+  assert_output_contains "$out" "libuv1-dev" \
+    "a non-rocker base still gets build headers"
 }
 
 ##############################################################################

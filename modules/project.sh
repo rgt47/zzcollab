@@ -217,7 +217,9 @@ _scaffold_report_rmd() {
     log_success "Report scaffolded (report.Rmd)"
 }
 
-# analysis (R4): a Quarto index.qmd (HTML-first, PDF too) instead of bookdown.
+# analysis (R4): a Quarto index.qmd, HTML only, instead of bookdown. PDF is
+# opt-in: a pdf format here needs TeX in the image, which the analysis type
+# does not install unless 'pdf: true' is set in the project config.
 _scaffold_analysis_index() {
     local doc='---
 title: "Analysis"
@@ -227,8 +229,8 @@ format:
   html:
     toc: true
     code-fold: false
-  pdf:
-    documentclass: scrartcl
+# For PDF output, add a pdf format here and run
+# zzc config set-local pdf true, then regenerate the Dockerfile.
 bibliography: references.bib
 ---
 

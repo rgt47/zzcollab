@@ -27,30 +27,28 @@ a brief design discussion saves rework.
 ## Pull request workflow
 
 1. Fork the repository and create a topic branch off `main`.
-2. Install development dependencies. zzcollab uses `renv` for the R
-   package side:
+2. Install development dependencies. The repository has no renv
+   lockfile; install the R package's dependencies into your library:
    ```r
-   renv::restore()
+   pak::pak(c('devtools', 'tinytest', 'withr', 'knitr', 'rmarkdown'))
    ```
-   For shell development, ensure `shellcheck`, `bats-core`, `jq`, and
-   `curl` are installed.
+   For shell development, ensure `shellcheck`, `jq`, and `curl` are
+   installed.
 3. Make your changes. Keep commits focused; prefer many small commits
    over one large one.
 4. Update tests:
-   - R changes: `tests/testthat/`
-   - CLI changes: `tests/integration/` (bats) and `tests/shellcheck/`
+   - R changes: `inst/tinytest/test-*.R`
+   - CLI changes: `tests/shell/test-*.sh`
 5. Run the relevant local checks:
-   ```r
-   devtools::document()
-   devtools::check()
-   ```
    ```bash
-   make test
-   make check-renv
-   make style          # format R code with styler (in container)
-   make lint           # lint R code with lintr (in container)
-   shellcheck zzcollab.sh modules/*.sh
+   make document       # roxygen2: man/ and NAMESPACE
+   make test           # tinytest suite against load_all()
+   make check          # R CMD check --as-cran on a built tarball
+   make shell-test     # CLI shell test suite
+   make shellcheck     # shellcheck --severity=warning
    ```
+   The root `Makefile` holds maintainer targets only. The Makefile
+   that scaffolded projects receive is `templates/Makefile`.
 6. Update `NEWS.md` (R package side) or `CHANGELOG.md` (CLI/framework
    side) depending on which surface changed. Use both if both are
    affected.

@@ -17,7 +17,7 @@ cache <- get('.zzcollab_cache', envir = ns)
 
 # Profiles the CLI accepts (bundles.yaml plus the 'analysis' alias). Kept
 # literal so the behavioral checks do not depend on package internals.
-cli_set <- c('minimal', 'tidyverse', 'rstudio', 'publishing', 'analysis')
+cli_set <- c('minimal', 'tidyverse', 'rstudio', 'analysis')
 
 stub_dir <- tempfile('zzstub')
 dir.create(stub_dir)
@@ -162,6 +162,18 @@ if (file.exists(bundles) && file.exists(cli)) {
                             cli_lines) > anchor[1]][1]
   cli_profiles <- strsplit(gsub('[[:space:])]', '', dispatch), '|',
                            fixed = TRUE)[[1]]
-  expect_identical(sort(c(profiles, names(aliases))), sort(cli_profiles),
-                   info = 'F3: R profiles match the CLI profile dispatcher')
+  expect_identical(sort(profiles), sort(cli_profiles),
+                   info = 'F3: R profiles match the CLI base dispatcher')
+
+  # The alias is a bare command too: 'analysis' is a project type, so
+  # 'zzcollab analysis' still scaffolds (on the default tidyverse base).
+  anchor <- grep('Project types as standalone commands', cli_lines)
+  dispatch <- grep('^[[:space:]]+[a-z|]+\\)[[:space:]]*$', cli_lines,
+                   value = TRUE)
+  dispatch <- dispatch[grep('^[[:space:]]+[a-z|]+\\)[[:space:]]*$',
+                            cli_lines) > anchor[1]][1]
+  cli_types <- strsplit(gsub('[[:space:])]', '', dispatch), '|',
+                        fixed = TRUE)[[1]]
+  expect_true(all(names(aliases) %in% cli_types),
+              info = 'F3: R profile aliases are CLI bare commands')
 }

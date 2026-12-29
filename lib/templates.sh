@@ -186,7 +186,11 @@ substitute_variables() {
     # PPM snapshot date and Ubuntu codename for pinned repository URLs.
     # get_ubuntu_codename is defined in modules/docker.sh; we guard in case
     # templates.sh is ever sourced without docker.sh.
-    export PPM_SNAPSHOT="${PPM_SNAPSHOT:-$(date +%Y-%m-%d)}"
+    # Default to yesterday, as modules/docker.sh does: PPM publishes a day's
+    # snapshot only later that day, so today's date can 404 and leave the
+    # image without renv. Exporting today here also overrode docker.sh's own
+    # yesterday default, since it only applies when PPM_SNAPSHOT is unset.
+    export PPM_SNAPSHOT="${PPM_SNAPSHOT:-$(date -d '1 day ago' +%Y-%m-%d 2>/dev/null || date -v-1d +%Y-%m-%d)}"
     if declare -f get_ubuntu_codename > /dev/null 2>&1; then
         export UBUNTU_CODENAME="${UBUNTU_CODENAME:-$(get_ubuntu_codename "${R_VERSION:-4.4.0}")}"
     else
