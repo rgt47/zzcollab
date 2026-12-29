@@ -224,7 +224,7 @@ run_test_suite() {
         if echo "$output" | grep -q "^FAIL:" || [[ "$exit_code" -ne 0 ]]; then
             print_result "$test_func" 1
             failed=$((failed + 1))
-            echo "$output" | head -5
+            echo "$output" | head -50
         elif echo "$output" | grep -q "^SKIP:"; then
             # A skip is reported separately; counting it as a pass would let
             # a test that never ran look like coverage.
