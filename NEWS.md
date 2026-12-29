@@ -1,10 +1,12 @@
-# zzcollab (development version)
+# zzcollab 0.5.0
 
 * `init_project()` no longer accepts `profile = 'publishing'`; the CLI
   removed that profile (a project that renders PDF gets TeX at build
   time on any rocker base). `profile = 'analysis'` still works: it runs
   `zzcollab analysis`, now an analysis-type project on the default
   rocker/tidyverse base (see `CHANGELOG.md`).
+
+The CLI and template changes are listed in `CHANGELOG.md`.
 
 # zzcollab 0.4.2
 

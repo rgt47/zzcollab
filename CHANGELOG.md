@@ -6,7 +6,7 @@ archived in `CHANGELOG-2.x.md`.
 
 ---
 
-## Unreleased
+## 0.5.0 (2026-12-29)
 
 ### Changed
 
@@ -67,6 +67,14 @@ archived in `CHANGELOG-2.x.md`.
 
 ### Fixed
 
+- **`render-report.yml` renders each report in its own R process.** The
+  workflow rendered every report in one process. Some packages add
+  their LaTeX dependencies only when they are first loaded, and
+  kableExtra is one of them. The first report received the
+  dependencies. Later reports stopped with an undefined control
+  sequence such as `\multirow`. The Nix, container and host steps now
+  start one `Rscript` process per report. A failed report still does
+  not stop the others, and the step still exits 1 if any report failed.
 - **Non-rocker base images build.** The generated Dockerfile wrote to
   rocker's fixed R paths (`/usr/local/lib/R/etc/Rprofile.site`,
   `/usr/local/lib/R/site-library`), so a base such as `r-base` failed
