@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="index.html">zzcollab</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">0.5.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">0.4.2</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -50,7 +50,7 @@
 
 <p>Version history for the zzcollab CLI and template framework. R package release notes are in <code>NEWS.md</code>. History prior to the 0.1.0 re-baseline is archived in <code>CHANGELOG-2.x.md</code>.</p>
 <hr><div class="section level2">
-<h2 id="id_050-2026-12-29">0.5.0 (2026-12-29)<a class="anchor" aria-label="anchor" href="#id_050-2026-12-29"></a></h2>
+<h2 id="unreleased">Unreleased<a class="anchor" aria-label="anchor" href="#unreleased"></a></h2>
 <div class="section level3">
 <h3 id="changed">Changed<a class="anchor" aria-label="anchor" href="#changed"></a></h3>
 <ul><li>
@@ -77,8 +77,6 @@
 <div class="section level3">
 <h3 id="fixed">Fixed<a class="anchor" aria-label="anchor" href="#fixed"></a></h3>
 <ul><li>
-<strong><code>render-report.yml</code> renders each report in its own R process.</strong> The workflow rendered every report in one process. Some packages add their LaTeX dependencies only when they are first loaded, and kableExtra is one of them. The first report received the dependencies. Later reports stopped with an undefined control sequence such as <code>\multirow</code>. The Nix, container and host steps now start one <code>Rscript</code> process per report. A failed report still does not stop the others, and the step still exits 1 if any report failed.</li>
-<li>
 <strong>Non-rocker base images build.</strong> The generated Dockerfile wrote to rocker’s fixed R paths (<code>/usr/local/lib/R/etc/Rprofile.site</code>, <code>/usr/local/lib/R/site-library</code>), so a base such as <code>r-base</code> failed at its second step. The site profile is now located with <code>R RHOME</code> and the site library with <code>.Library.site</code>. A non-rocker base also gets the dated PPM snapshot as source packages (rocker’s Ubuntu binaries may not load on another distribution), with renv’s binary-URL rewriting disabled (<code>RENV_CONFIG_PPM_ENABLED=FALSE</code>), and the build headers the dev tooling needs (<code>libxml2-dev</code>, <code>libuv1-dev</code>, <code>pkg-config</code>). Debian- and Ubuntu-based images with R are supported; PDF output still requires a rocker base.</li>
 <li>
 <strong><code>.zzcollab-state</code> records a config <code>pdf</code> override.</strong> After <code>zzc config set-local pdf true</code>, regeneration used the config value but the state kept the old <code>pdf=false</code>.</li>
@@ -88,10 +86,6 @@
 <strong>Manuscript and book projects get TeX Live again.</strong> <code>zzc init</code> wrote <code>.zzcollab-state</code> before recording the archetype, so the state captured <code>pdf=false</code> for every archetype. That remembered value then suppressed the TeX Live block on every later <code>zzc docker</code> for <code>manuscript</code> and <code>book</code> projects on a base without TeX (all but <code>publishing</code>), and PDF renders failed with “No TeX installation was detected”. The archetype is now recorded first. Projects created before this fix keep <code>pdf=false</code> in their state; run <code>zzc config set-local pdf true</code> and regenerate the Dockerfile.</li>
 <li>
 <strong>One default base image.</strong> With no profile configured, adding Docker during <code>zzc init</code> (the feature wizard) produced <code>rocker/r-ver</code>, while a later <code>zzc docker</code> produced <code>rocker/tidyverse</code>. Every path now falls back to <code>ZZCOLLAB_DEFAULT_BASE_IMAGE</code> (<code>rocker/tidyverse</code>).</li>
-<li>
-<strong>R 4.6.2 and later map to Ubuntu 26.04.</strong> rocker/r-ver moved from <code>noble</code> to <code>resolute</code> at R 4.6.2, but <code>get_ubuntu_codename</code> and <code>check-binaries.py</code> still returned <code>noble</code>. Projects on R 4.6.2 therefore requested binary packages for the wrong Ubuntu release. A test now checks that the two copies of the mapping agree.</li>
-<li>
-<strong>Quickstart vignettes name the correct starter files.</strong> They said that <code>analysis</code> and <code>blog</code> projects start from <code>report.Rmd</code>. Both start from <code>analysis/report/index.qmd</code>. The prompt they show now includes <code>book</code>.</li>
 <li>
 <strong><code>zzc status</code> no longer reports L3 for an environment that is gone.</strong> The <code>verified</code> stamp written by <code>zzc verify --full</code> survived <code>zzc rm docker</code> and <code>zzc rm nix</code>, and status promoted any stamped workspace to L3, so a workspace with no pinned environment still read as verified. Both removals now clear the stamp, and status reports L3 only on top of L2; a stamp found below L2 is reported as not applying.</li>
 <li>
@@ -115,10 +109,6 @@
 <strong><code>analysis</code> projects get Quarto</strong> when the base lacks it, since the starter is a Quarto document (a no-op on rocker/tidyverse).</li>
 <li>
 <strong>CI:</strong> removed the <code>security-scan.yml</code> step and the <code>benchmarks.yml</code> job that inspected a root <code>renv.lock</code>, which no longer exists; both were no-ops.</li>
-<li>
-<strong>CI:</strong> the Trivy job scans <code>rocker/r-ver:4.6.2</code> instead of 4.4.0 and reports findings without failing. Most findings are in the upstream base image. They still reach the repository’s Security tab.</li>
-<li>
-<strong>CI:</strong> a failed shell test prints up to 50 lines of output, up from 5.</li>
 <li>
 <strong>The <code>analysis</code> starter is HTML only.</strong> <code>analysis/report/index.qmd</code> no longer declares a <code>pdf</code> format, which the analysis type’s image could not render without TeX. To add PDF, declare the format and run <code>zzc config set-local pdf true</code>. Existing projects are unchanged.</li>
 <li>

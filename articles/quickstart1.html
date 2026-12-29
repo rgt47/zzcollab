@@ -19,7 +19,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">zzcollab</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">0.5.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">0.4.2</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -199,14 +199,13 @@ them to your user config. Skipped on subsequent projects.</p>
 <p><strong>Question 1 – Archetype</strong></p>
 <p>The archetype is the project type, which shapes the starter
 layout:</p>
-<pre><code>Project type [analysis/manuscript/book/package/simulation/blog] (default analysis):</code></pre>
+<pre><code>Archetype [analysis/manuscript/package/simulation/blog] (default analysis):</code></pre>
 <ul>
 <li>
-<code>manuscript</code> scaffolds
-<code>analysis/report/report.Rmd</code>. <code>analysis</code>,
-<code>book</code>, and <code>blog</code> scaffold
-<code>analysis/report/index.qmd</code>. A <code>blog</code> also links
-it as <code>index.qmd</code> in the project root.</li>
+<code>analysis</code>, <code>manuscript</code>, and
+<code>blog</code> scaffold a report
+(<code>analysis/report/report.Rmd</code>); <code>blog</code> also gets
+an <code>analysis/posts/</code> directory.</li>
 <li>
 <code>package</code> and <code>simulation</code> do not scaffold a
 report; <code>simulation</code> gets a seeded, parallel-ready starter

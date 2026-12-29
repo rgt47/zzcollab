@@ -62,11 +62,11 @@ zzc init
 The first question is the **archetype**, the project type, which shapes
 the starter layout:
 
-    Project type [analysis/manuscript/book/package/simulation/blog] (default analysis):
+    Archetype [analysis/manuscript/package/simulation/blog] (default analysis):
 
-- `manuscript` scaffolds `analysis/report/report.Rmd`. `analysis`,
-  `book`, and `blog` scaffold `analysis/report/index.qmd`. A `blog` also
-  links it as `index.qmd` in the project root.
+- `manuscript`, `analysis`, and `blog` scaffold a report
+  (`analysis/report/report.Rmd`); `blog` also gets an `analysis/posts/`
+  directory.
 - `package` and `simulation` do not scaffold a report; `simulation` gets
   a seeded, parallel-ready starter script instead.
 

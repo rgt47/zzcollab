@@ -6,7 +6,7 @@ is archived in `CHANGELOG-2.x.md`.
 
 ------------------------------------------------------------------------
 
-## 0.5.0 (2026-12-29)
+## Unreleased
 
 ### Changed
 
@@ -67,14 +67,6 @@ is archived in `CHANGELOG-2.x.md`.
 
 ### Fixed
 
-- **`render-report.yml` renders each report in its own R process.** The
-  workflow rendered every report in one process. Some packages add their
-  LaTeX dependencies only when they are first loaded, and kableExtra is
-  one of them. The first report received the dependencies. Later reports
-  stopped with an undefined control sequence such as `\multirow`. The
-  Nix, container and host steps now start one `Rscript` process per
-  report. A failed report still does not stop the others, and the step
-  still exits 1 if any report failed.
 - **Non-rocker base images build.** The generated Dockerfile wrote to
   rocker’s fixed R paths (`/usr/local/lib/R/etc/Rprofile.site`,
   `/usr/local/lib/R/site-library`), so a base such as `r-base` failed at
@@ -107,15 +99,6 @@ is archived in `CHANGELOG-2.x.md`.
   during `zzc init` (the feature wizard) produced `rocker/r-ver`, while
   a later `zzc docker` produced `rocker/tidyverse`. Every path now falls
   back to `ZZCOLLAB_DEFAULT_BASE_IMAGE` (`rocker/tidyverse`).
-- **R 4.6.2 and later map to Ubuntu 26.04.** rocker/r-ver moved from
-  `noble` to `resolute` at R 4.6.2, but `get_ubuntu_codename` and
-  `check-binaries.py` still returned `noble`. Projects on R 4.6.2
-  therefore requested binary packages for the wrong Ubuntu release. A
-  test now checks that the two copies of the mapping agree.
-- **Quickstart vignettes name the correct starter files.** They said
-  that `analysis` and `blog` projects start from `report.Rmd`. Both
-  start from `analysis/report/index.qmd`. The prompt they show now
-  includes `book`.
 - **`zzc status` no longer reports L3 for an environment that is gone.**
   The `verified` stamp written by `zzc verify --full` survived
   `zzc rm docker` and `zzc rm nix`, and status promoted any stamped
@@ -167,11 +150,6 @@ is archived in `CHANGELOG-2.x.md`.
 - **CI:** removed the `security-scan.yml` step and the `benchmarks.yml`
   job that inspected a root `renv.lock`, which no longer exists; both
   were no-ops.
-- **CI:** the Trivy job scans `rocker/r-ver:4.6.2` instead of 4.4.0 and
-  reports findings without failing. Most findings are in the upstream
-  base image. They still reach the repository’s Security tab.
-- **CI:** a failed shell test prints up to 50 lines of output, up from
-  5.
 - **The `analysis` starter is HTML only.** `analysis/report/index.qmd`
   no longer declares a `pdf` format, which the analysis type’s image
   could not render without TeX. To add PDF, declare the format and run

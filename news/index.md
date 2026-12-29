@@ -1,6 +1,6 @@
 # Changelog
 
-## zzcollab 0.5.0
+## zzcollab (development version)
 
 - [`init_project()`](https://rgt47.github.io/zzcollab/reference/init_project.md)
   no longer accepts `profile = 'publishing'`; the CLI removed that
@@ -8,8 +8,6 @@
   rocker base). `profile = 'analysis'` still works: it runs
   `zzcollab analysis`, now an analysis-type project on the default
   rocker/tidyverse base (see `CHANGELOG.md`).
-
-The CLI and template changes are listed in `CHANGELOG.md`.
 
 ## zzcollab 0.4.2
 
