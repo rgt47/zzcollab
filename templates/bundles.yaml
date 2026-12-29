@@ -73,10 +73,12 @@ package_bundles:
 # Predefined combinations of base-image + libs + pkgs
 # Run 'zzc help profiles' for descriptions
 #
-# Four profiles. 'publishing' adds the rendering toolchain (rmarkdown,
-# bookdown, LaTeX) via the rocker/verse base. For other specialised needs
-# (modeling, shiny), start from one of these and add packages inside the
-# container with install.packages(), then commit the updated renv.lock.
+# Three profiles, the base shortcuts (zzc minimal, --base tidyverse). PDF
+# rendering needs no profile of its own: a project whose type renders PDF
+# (manuscript, book) or that sets pdf: true gets a TeX layer at build time.
+# For other specialized needs (modeling, shiny), start from one of these and
+# add packages inside the container with install.packages(), then commit the
+# updated renv.lock.
 
 profiles:
   minimal:
@@ -86,8 +88,8 @@ profiles:
     pkgs: minimal
     size: "~650MB"
 
-  # Renamed from 'analysis' to avoid colliding with the 'analysis' research
-  # archetype; 'analysis' is still accepted as a deprecated alias (see
+  # Renamed from 'analysis' to avoid colliding with the 'analysis' project
+  # type; 'analysis' is still read as a deprecated alias in old configs (see
   # get_profile_base_image in modules/profiles.sh).
   tidyverse:
     description: "Data analysis with tidyverse"
@@ -102,10 +104,3 @@ profiles:
     libs: minimal
     pkgs: minimal
     size: "~980MB"
-
-  publishing:
-    description: "Manuscript rendering (rmarkdown, bookdown, LaTeX)"
-    base_image: "rocker/verse"
-    libs: minimal
-    pkgs: minimal
-    size: "~4.2GB"

@@ -6,6 +6,179 @@ archived in `CHANGELOG-2.x.md`.
 
 ---
 
+## Unreleased
+
+### Changed
+
+- **Project type and base replace archetype and profile.** A project
+  has a type (`analysis`, `manuscript`, `book`, `package`,
+  `simulation`, `blog`) and a base (the shortcuts `minimal`,
+  `tidyverse`, `rstudio`, or any untagged image). Both are bare
+  commands: `zzc manuscript` creates a manuscript on the default
+  `rocker/tidyverse` base, and `zzc rstudio` an analysis project on
+  `rocker/rstudio`. Each takes the other as one flag
+  (`zzc manuscript --base rstudio`, `zzc rstudio --type simulation`);
+  two bare names together, or any other flag, are rejected before
+  anything is written. `zzc init` takes `--type` and `--base`;
+  `zzc docker` takes `--base`. A type command in an existing
+  project of another type is refused rather than reshaping it.
+- **`zzc analysis` is the analysis type.** It was a deprecated alias
+  for the tidyverse profile; it now creates an analysis-type project,
+  which uses the same `rocker/tidyverse` base by default.
+- **`--base` drops a tag and rejects a digest.** zzcollab tags the
+  base with the project's R version and pins the digest itself, so
+  `--base rocker/tidyverse:4.6.0` previously produced
+  `rocker/tidyverse:4.6.0:4.6.0`. The tag is now dropped with a
+  warning; a registry port (`localhost:5000/img`) is kept.
+- **Config keys `type` and `base`.** `zzc config set type` writes
+  `defaults.type`; a project config that still has
+  `defaults.archetype` is read as before, and `type` wins when both
+  are present. `.zzcollab-state` records `type=` and keeps writing
+  `archetype=` for older readers.
+- **Rocker-derived bases get rocker binaries.** A base whose name is
+  not `rocker/*`, such as a team image built on rocker, was treated as
+  non-rocker and compiled every R package from source. Dockerfile
+  generation now probes the pulled image: one that carries
+  `/rocker_scripts` is rocker-derived, gets the Posit Package Manager
+  binary repository for the Ubuntu release in its `/etc/os-release`,
+  and needs no build headers. The Dockerfile records the detection in
+  a first build step that fails at once if the image lacks
+  `/rocker_scripts` or runs another release. Without a container
+  runtime or a local copy of the image, the base is treated as
+  non-rocker, as before. Generation reports which of the three it
+  found for any base not named `rocker/*`.
+
+### Deprecated
+
+- `--archetype` (use `--type`), `--profile` and `-r` (use
+  `--base`), and the config keys `archetype`, `profile` and
+  `profile_name` (use `type` and `base`). Each still works and
+  warns when typed; existing configs are read without a warning.
+
+### Removed
+
+- **The `publishing` profile (`rocker/verse`).** A project that
+  renders PDF gets a TeX layer at build time on any rocker base, so a
+  separate base is not needed. `zzc publishing`, `--base publishing`
+  and `zzc config set base publishing` fail with directions. A
+  project config that still names `publishing` builds on
+  `rocker/tidyverse` with a warning; a project whose state records
+  `rocker/verse` keeps it, and `--base rocker/verse` still works.
+
+### Fixed
+
+- **Non-rocker base images build.** The generated Dockerfile wrote to
+  rocker's fixed R paths (`/usr/local/lib/R/etc/Rprofile.site`,
+  `/usr/local/lib/R/site-library`), so a base such as `r-base` failed
+  at its second step. The site profile is now located with
+  `R RHOME` and the site library with `.Library.site`. A non-rocker
+  base also gets the dated PPM snapshot as source packages (rocker's
+  Ubuntu binaries may not load on another distribution), with renv's
+  binary-URL rewriting disabled (`RENV_CONFIG_PPM_ENABLED=FALSE`), and
+  the build headers the dev tooling needs (`libxml2-dev`,
+  `libuv1-dev`, `pkg-config`). Debian- and Ubuntu-based images with R
+  are supported; PDF output still requires a rocker base.
+- **`.zzcollab-state` records a config `pdf` override.** After
+  `zzc config set-local pdf true`, regeneration used the config value
+  but the state kept the old `pdf=false`.
+- **Profile lookup without yq.** `get_profile_base_image` returned
+  `rocker/r-ver` for every profile when `yq` was not installed; it
+  now reads `bundles.yaml` directly. A missing `bundles.yaml` or an
+  unknown profile falls back to `ZZCOLLAB_DEFAULT_BASE_IMAGE` rather
+  than `rocker/r-ver`.
+- **Manuscript and book projects get TeX Live again.** `zzc init`
+  wrote `.zzcollab-state` before recording the archetype, so the
+  state captured `pdf=false` for every archetype. That remembered value
+  then suppressed the TeX Live block on every later `zzc docker` for
+  `manuscript` and `book` projects on a base without TeX (all but
+  `publishing`), and PDF renders failed with "No TeX installation was
+  detected". The archetype is now recorded first. Projects created
+  before this fix keep `pdf=false` in their state; run
+  `zzc config set-local pdf true` and regenerate the Dockerfile.
+- **One default base image.** With no profile configured, adding
+  Docker during `zzc init` (the feature wizard) produced
+  `rocker/r-ver`, while a later `zzc docker` produced
+  `rocker/tidyverse`. Every path now falls back to
+  `ZZCOLLAB_DEFAULT_BASE_IMAGE` (`rocker/tidyverse`).
+- **R 4.6.2 and later map to Ubuntu 26.04.** rocker/r-ver moved from
+  `noble` to `resolute` at R 4.6.2, but `get_ubuntu_codename` and
+  `check-binaries.py` still returned `noble`. Projects on R 4.6.2
+  therefore requested binary packages for the wrong Ubuntu release. A
+  test now checks that the two copies of the mapping agree.
+- **Quickstart vignettes name the correct starter files.** They said that
+  `analysis` and `blog` projects start from `report.Rmd`. Both start from
+  `analysis/report/index.qmd`. The prompt they show now includes `book`.
+- **`zzc status` no longer reports L3 for an environment that is gone.**
+  The `verified` stamp written by `zzc verify --full` survived
+  `zzc rm docker` and `zzc rm nix`, and status promoted any stamped
+  workspace to L3, so a workspace with no pinned environment still read
+  as verified. Both removals now clear the stamp, and status reports L3
+  only on top of L2; a stamp found below L2 is reported as not applying.
+- **The shell-test workflow failed open.** `shell-tests.yml` piped the
+  suite through `tee` in the default run shell, which has no
+  `pipefail`, so the step took `tee`'s exit status and passed while
+  15 tests failed. The step now runs under `shell: bash`
+  (`-eo pipefail`).
+- **Skipped tests were counted as passes.** `run_test_suite` now reports
+  skips separately (`N passed, M failed, K skipped`), and the runner
+  totals them. The scaffold-build-run tests fail rather than skip when
+  `ZZCOLLAB_REQUIRE_DOCKER_TESTS=1`, which CI sets.
+- **Stale shell tests.** The 15 failing tests were out of date, not
+  evidence of defects in the code they cover:
+  - Nine interactive `zzc init`/`zzc toggle` tests fed answers in the
+    prompt order that predated the forge and languageserver prompts,
+    so every later answer reached the wrong prompt. They now use
+    `_wizard_answers`, which names each answer and holds the prompt
+    order in one place.
+  - The two scaffold-build-run tests scaffolded in a `mktemp`
+    directory whose name contains a period, which is not a valid
+    project name.
+  - The blog tests expected the retired `analysis/posts/` layout; the
+    Apptainer test did not allow `--no-home`; the tools-install test
+    expected `yaml`, which the tools layer deliberately no longer
+    installs (the test now asserts that it does not); and the docs
+    test listed `publishing` as a removed profile.
+
+### Changed
+
+- **The Dockerfile probes the base image instead of matching its
+  name.** pandoc, Quarto, and TeX Live are installed by guarded
+  `RUN` layers that test for the tool inside the image at build time
+  (`command -v` for pandoc and Quarto; rocker's `tlmgr` path for TeX) and do nothing when
+  the base already provides it. Previously these decisions matched
+  the image name (`*tidyverse*`, `*verse*`), which misjudged any
+  base outside the rocker set. A project that needs PDF now requires
+  a rocker base: a first build layer fails with a message when the
+  image has neither rocker's TeX Live tree nor its `install_texlive.sh`, and
+  generation warns when the base name is not `rocker/*`. The pandoc
+  layer is now present in every Dockerfile, and the TeX layers appear
+  for `publishing` (`rocker/verse`) too, where they exit early.
+- **qpdf and ghostscript.** PDF projects get a build-time-probed layer
+  installing `qpdf` and `ghostscript` when the base lacks them;
+  `package` projects get `qpdf` (used by `R CMD check`).
+- **`analysis` projects get Quarto** when the base lacks it, since the
+  starter is a Quarto document (a no-op on rocker/tidyverse).
+- **CI:** removed the `security-scan.yml` step and the
+  `benchmarks.yml` job that inspected a root `renv.lock`, which no
+  longer exists; both were no-ops.
+- **CI:** the Trivy job scans `rocker/r-ver:4.6.2` instead of 4.4.0 and
+  reports findings without failing. Most findings are in the upstream
+  base image. They still reach the repository's Security tab.
+- **CI:** a failed shell test prints up to 50 lines of output, up from 5.
+- **The `analysis` starter is HTML only.** `analysis/report/index.qmd`
+  no longer declares a `pdf` format, which the analysis type's image
+  could not render without TeX. To add PDF, declare the format and run
+  `zzc config set-local pdf true`. Existing projects are unchanged.
+- **The repository root is no longer a zzcollab workspace.** The root
+  `.Rprofile`, `Makefile`, and `tools/` were hand-maintained copies
+  of `templates/`, and `analysis/`, `renv.lock`, `docker-compose.yml`,
+  and `tooling.lock` described no real project. They are removed, and
+  `templates/` is the single copy. The root `Makefile` now holds
+  maintainer targets only (`document`, `test`, `check`, `shell-test`,
+  `shellcheck`, `site`). `tests/shell/test-gates.sh` no longer
+  requires the root and template Makefiles to agree. The R package
+  tarball contents are unchanged.
+
 ## 0.4.2 (2026-11-28)
 
 ### Fixed

@@ -121,7 +121,7 @@ config. Skipped on subsequent projects.
 The archetype is the project type, which shapes the starter layout:
 
 ```
-Archetype [analysis/manuscript/book/package/simulation/blog] (default analysis):
+Project type [analysis/manuscript/book/package/simulation/blog] (default analysis):
 ```
 
 - `manuscript` scaffolds `analysis/report/report.Rmd`. `analysis`,

@@ -173,8 +173,8 @@ test_no_team_init_flags() {
 
 test_no_removed_profiles() {
   # The profile set is minimal/tidyverse/rstudio/publishing ('analysis' is a
-  # deprecated alias for tidyverse). The removed profiles
-  # (modeling, shiny, analysis_pdf, manuscript-package) must not
+  # deprecated alias for tidyverse; see templates/bundles.yaml). The removed
+  # profiles (modeling, shiny, analysis_pdf, manuscript-package) must not
   # appear as a 'zzcollab <profile>' or '--profile <profile>' invocation.
   # Scoped to invocations, so bundle keys and base-image strings (rocker/shiny,
   # rocker/verse) do not trip it.
