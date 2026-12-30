@@ -482,10 +482,42 @@ test_verify_warns_on_unpinned_base() {
     assert_true "grep -q 'base image not pinned by digest' <<< \"\$out\"" \
         "a tag-only FROM is reported"
 
+    # A truncated digest is not a pin.
     printf 'FROM rocker/r-ver:4.5.0@sha256:abc\nCOPY renv.lock renv.lock\n' > p/Dockerfile
+    out=$(_verify_out p)
+    assert_true "grep -q 'base image not pinned by digest' <<< \"\$out\"" \
+        "a malformed digest is reported"
+
+    printf 'FROM rocker/r-ver:4.5.0@sha256:%064d\nCOPY renv.lock renv.lock\n' 0 > p/Dockerfile
     out=$(_verify_out p)
     assert_true "grep -q 'base image pinned by digest' <<< \"\$out\"" \
         "a digest-pinned FROM passes"
+    teardown_test
+}
+
+# --full must rebuild: 'make docker-build' can return a cached image.
+test_verify_full_forces_a_rebuild() {
+    setup_test
+    mkdir -p p/inst/tinytest bin
+    touch p/.zzcollab p/.zzcollab-state
+    printf 'FROM rocker/r-ver:4.5.0@sha256:%064d\n' 0 > p/Dockerfile
+    printf 'expect_true(TRUE)\n' > p/inst/tinytest/test-baseline.R
+    printf '#!/bin/bash\nexit 0\n' > bin/docker
+    cat > bin/make << 'EOF_MAKE'
+#!/bin/bash
+echo "$1" >> "$MAKE_LOG"
+[[ "$1" == docker-test ]] && echo "test-baseline.R...... 1 tests OK"
+exit 0
+EOF_MAKE
+    chmod +x bin/docker bin/make
+    export MAKE_LOG="$PWD/make.log"
+    PATH="$PWD/bin:$PATH" ZZCOLLAB_ACCEPT_DEFAULTS=true \
+        bash "$ZZCOLLAB_ROOT/zzcollab.sh" verify p --full \
+        < /dev/null > out.log 2>&1 || true
+    assert_true "grep -qx docker-rebuild make.log" "--full rebuilds without cache"
+    assert_false "grep -qx docker-build make.log" "--full does not accept a cached image"
+    assert_true "grep -q '^verified_hash=' p/.zzcollab-state" "the stamp carries a file hash"
+    unset MAKE_LOG
     teardown_test
 }
 
@@ -736,7 +768,9 @@ test_make_r_profile_label() {
     setup_test
     local mk="$ZZCOLLAB_ROOT/templates/Makefile" expr label
     printf 'FROM rocker/r-ver:4.5.0\nARG BASE_IMAGE=rocker/tidyverse\n' > Dockerfile
-    expr=$(make -n -f "$mk" CONTAINER_RUNTIME=docker r 2>/dev/null \
+    # The recipe names $(MAKE), so 'make -n' still runs it, and its prompt
+    # would wait forever on an open stdin.
+    expr=$(make -n -f "$mk" CONTAINER_RUNTIME=docker r 2>/dev/null </dev/null \
         | grep -o "sed 's|\.\*/||;[^']*'" | head -1 | sed "s/^sed '//; s/'\$//")
     assert_not_empty "$expr" "make r derives a profile label with sed"
     label=$(printf '%s\n' rocker/tidyverse rocker/verse rocker/r-ver | sed "$expr" | tr '\n' ' ')

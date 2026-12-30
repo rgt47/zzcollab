@@ -368,6 +368,83 @@ test_toggle_code_quality() {
 ##############################################################################
 
 # Run zzc toggle with the given newline-separated answers; echo its exit code.
+# Give the generated FROM line a digest, so the tests below do not depend on
+# whether a container runtime resolved one.
+_pin_from() {
+    awk '/^FROM / { sub(/@.*/, "", $2); $2 = $2 "@sha256:" d } { print }' \
+        d="$(printf '%064d' 0)" Dockerfile > Dockerfile.tmp
+    mv Dockerfile.tmp Dockerfile
+}
+
+# Write the stamp the way 'zzc verify --full' does, in a subshell so the
+# modules do not leak into the suite.
+_stamp() {
+    (
+        source "$ZZCOLLAB_ROOT/modules/status.sh"
+        source "$ZZCOLLAB_ROOT/modules/verify.sh"
+        _vrf_stamp_verified "2026-01-01T00:00:00Z"
+    )
+}
+
+# L2 means pinned: a container definition whose base can move, or that names
+# no image, leaves the project at the level its package backend reaches.
+test_level_requires_pinned_environment() {
+    setup_test
+    mkdir -p p && cd p
+    touch .zzcollab
+    printf 'FROM rocker/r-ver:4.6.0\n' > Dockerfile
+    assert_equals "L0" "$(_status_level)" "pin: tag-only base is not L2"
+    printf '{"R":{"Version":"4.6.0"},"Packages":{}}\n' > renv.lock
+    assert_equals "L1" "$(_status_level)" "pin: tag-only base with renv is L1"
+    : > Dockerfile
+    assert_equals "L1" "$(_status_level)" "pin: an empty Dockerfile still reports"
+    printf 'FROM rocker/r-ver:4.6.0\n' > Dockerfile
+    _pin_from
+    assert_equals "L2" "$(_status_level)" "pin: digest-pinned base is L2"
+    printf 'FROM a@sha256:%064d AS build\nFROM ubuntu:latest\n' 0 > Dockerfile
+    assert_equals "L1" "$(_status_level)" "pin: every external stage must be pinned"
+    printf 'FROM a@sha256:%064d AS build\nFROM build\n' 0 > Dockerfile
+    assert_equals "L2" "$(_status_level)" "pin: a stage reference is not external"
+    printf 'ARG B=a@sha256:%064d\nFROM --platform=linux/amd64 ${B}\n' 0 > Dockerfile
+    assert_equals "L2" "$(_status_level)" "pin: an ARG default is resolved"
+    printf 'ARG B=a\nFROM ${B}:1\n' > Dockerfile
+    assert_equals "L1" "$(_status_level)" "pin: an ARG tag is not a pin"
+
+    rm -f Dockerfile renv.lock
+    printf '{ inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-24.11"; }\n' > flake.nix
+    assert_equals "L0" "$(_status_level)" "pin: a flake without a lock is not L2"
+    printf '{"nodes":{"nixpkgs":{"locked":{"narHash":"sha256-x"}}}}\n' > flake.lock
+    assert_equals "L2" "$(_status_level)" "pin: a locked flake is L2"
+    rm -f flake.nix flake.lock
+    printf 'import (fetchTarball "https://github.com/rstats-on-nix/nixpkgs/archive/2026-01-02.tar.gz")\n' > default.nix
+    assert_equals "L2" "$(_status_level)" "pin: a dated rix snapshot is L2"
+    teardown_test
+}
+
+# The stamp covers specific files: a stamp without their hash, or files edited
+# since, must not be reported as L3.
+test_l3_bound_to_certified_files() {
+    setup_test
+    mkdir -p p/R p/inst/tinytest && cd p
+    touch .zzcollab .zzcollab-state
+    printf 'FROM rocker/r-ver:4.6.0\n' > Dockerfile
+    _pin_from
+    printf 'f <- function() 1\n' > R/f.R
+    printf 'expect_equal(f(), 1)\n' > inst/tinytest/test-baseline.R
+
+    echo "verified=2026-01-01T00:00:00Z" >> .zzcollab-state
+    assert_equals "L2" "$(_status_level)" "stamp: a hand-written stamp is not L3"
+    _stamp
+    assert_equals "L3" "$(_status_level)" "stamp: a hashed stamp is L3"
+    printf 'f <- function() 2\n' > R/f.R
+    assert_equals "L2" "$(_status_level)" "stamp: edited package code withdraws L3"
+    printf 'f <- function() 1\n' > R/f.R
+    assert_equals "L3" "$(_status_level)" "stamp: restored code matches again"
+    printf 'expect_true(TRUE)\n' > inst/tinytest/test-baseline.R
+    assert_equals "L2" "$(_status_level)" "stamp: an edited baseline withdraws L3"
+    teardown_test
+}
+
 # An L3 stamp certifies a pinned environment that was rebuilt and tested.
 # Removing that environment must withdraw the claim, and status must never
 # report L3 on top of a level below L2.
@@ -378,7 +455,8 @@ test_l3_withdrawn_when_environment_removed() {
     _zzc init --force || { echo "FAIL: init"; teardown_test; return 1; }
     _zzc renv || { echo "FAIL: renv"; teardown_test; return 1; }
     _zzc docker --profile analysis || { echo "FAIL: docker"; teardown_test; return 1; }
-    echo "verified=2026-01-01T00:00:00Z" >> .zzcollab-state
+    _pin_from
+    _stamp
     assert_equals "L3" "$(_status_level)" "L3: a stamped L2 workspace reports L3"
 
     _zzc rm docker
@@ -670,6 +748,9 @@ test_nix_backend_add_remove() {
 
     _zzc nix || { echo "FAIL: zzc nix"; teardown_test; return 1; }
     assert_file_exists "flake.nix" "nix: flake.nix created"
+    # The starter flake tracks a branch; only flake.lock names a revision.
+    assert_equals "L0" "$(_status_level)" "nix: an unlocked flake is not L2"
+    printf '{"nodes":{"nixpkgs":{"locked":{"narHash":"sha256-x"}}}}\n' > flake.lock
     assert_equals "L2" "$(_status_level)" "nix: level L2 (env pinned without container)"
 
     _zzc rm nix

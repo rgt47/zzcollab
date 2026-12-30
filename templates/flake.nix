@@ -1,9 +1,11 @@
 # zzcollab Nix backend (starting point).
 #
 # This flake pins the whole environment - R, packages, and system libraries -
-# to one nixpkgs revision, reaching reproducibility level L2 without a
-# container. `nix flake update` writes flake.lock (the exact pin, the analogue
-# of renv.lock); `nix develop` enters the environment.
+# to one nixpkgs revision once flake.lock exists, which reaches
+# reproducibility level L2 without a container. `nix flake update` writes
+# flake.lock (the exact pin, the analogue of renv.lock); commit it. Until then
+# the input below tracks a branch and 'zzc status' does not report L2.
+# `nix develop` enters the environment.
 #
 # This is a minimal starting point. For an environment that tracks the
 # project's DESCRIPTION packages exactly, regenerate it with the rix package:
