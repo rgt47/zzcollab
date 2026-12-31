@@ -10,6 +10,37 @@ is archived in `CHANGELOG-2.x.md`.
 
 ### Changed
 
+- **L2 requires a pinned environment.** `zzc status` reported L2 for any
+  project with a `Dockerfile`, including one whose base was a movable
+  tag. L2 now needs every external `FROM` image to carry a sha256
+  digest, or a Nix flake with a `flake.lock`. An unpinned environment is
+  reported as such and leaves the level at L1 (renv) or L0. Projects
+  generated with `--allow-unpinned` therefore report a lower level than
+  before.
+- **The L3 stamp is bound to the files it certifies.**
+  `zzc verify --full` records a hash of the `Dockerfile`, `renv.lock`,
+  `DESCRIPTION`, `.Rprofile`, `R/` and `inst/tinytest/` beside the
+  stamp, and `zzc status` recomputes it. Editing any of them withdraws
+  L3. Stamps written by earlier versions carry no hash and read as
+  unverified until `zzc verify --full` is rerun. L3 also requires a
+  digest-pinned base. The hash detects change; it does not prevent
+  deliberate forgery.
+
+### Fixed
+
+- `zzc verify --full` ran `make docker-build`, which reuses a local
+  image with the same configuration hash, so it could stamp L3 without
+  rebuilding anything. It now runs `make docker-rebuild`, and takes as
+  long as an uncached build.
+- `zzc status` exited without a report when the `Dockerfile` had no
+  `FROM` line.
+
+------------------------------------------------------------------------
+
+## 0.5.0 (2026-12-29)
+
+### Changed
+
 - **Project type and base replace archetype and profile.** A project has
   a type (`analysis`, `manuscript`, `book`, `package`, `simulation`,
   `blog`) and a base (the shortcuts `minimal`, `tidyverse`, `rstudio`,
@@ -67,6 +98,14 @@ is archived in `CHANGELOG-2.x.md`.
 
 ### Fixed
 
+- **`render-report.yml` renders each report in its own R process.** The
+  workflow rendered every report in one process. Some packages add their
+  LaTeX dependencies only when they are first loaded, and kableExtra is
+  one of them. The first report received the dependencies. Later reports
+  stopped with an undefined control sequence such as `\multirow`. The
+  Nix, container and host steps now start one `Rscript` process per
+  report. A failed report still does not stop the others, and the step
+  still exits 1 if any report failed.
 - **Non-rocker base images build.** The generated Dockerfile wrote to
   rocker’s fixed R paths (`/usr/local/lib/R/etc/Rprofile.site`,
   `/usr/local/lib/R/site-library`), so a base such as `r-base` failed at
@@ -99,6 +138,15 @@ is archived in `CHANGELOG-2.x.md`.
   during `zzc init` (the feature wizard) produced `rocker/r-ver`, while
   a later `zzc docker` produced `rocker/tidyverse`. Every path now falls
   back to `ZZCOLLAB_DEFAULT_BASE_IMAGE` (`rocker/tidyverse`).
+- **R 4.6.2 and later map to Ubuntu 26.04.** rocker/r-ver moved from
+  `noble` to `resolute` at R 4.6.2, but `get_ubuntu_codename` and
+  `check-binaries.py` still returned `noble`. Projects on R 4.6.2
+  therefore requested binary packages for the wrong Ubuntu release. A
+  test now checks that the two copies of the mapping agree.
+- **Quickstart vignettes name the correct starter files.** They said
+  that `analysis` and `blog` projects start from `report.Rmd`. Both
+  start from `analysis/report/index.qmd`. The prompt they show now
+  includes `book`.
 - **`zzc status` no longer reports L3 for an environment that is gone.**
   The `verified` stamp written by `zzc verify --full` survived
   `zzc rm docker` and `zzc rm nix`, and status promoted any stamped
@@ -150,6 +198,11 @@ is archived in `CHANGELOG-2.x.md`.
 - **CI:** removed the `security-scan.yml` step and the `benchmarks.yml`
   job that inspected a root `renv.lock`, which no longer exists; both
   were no-ops.
+- **CI:** the Trivy job scans `rocker/r-ver:4.6.2` instead of 4.4.0 and
+  reports findings without failing. Most findings are in the upstream
+  base image. They still reach the repository’s Security tab.
+- **CI:** a failed shell test prints up to 50 lines of output, up from
+  5.
 - **The `analysis` starter is HTML only.** `analysis/report/index.qmd`
   no longer declares a `pdf` format, which the analysis type’s image
   could not render without TeX. To add PDF, declare the format and run

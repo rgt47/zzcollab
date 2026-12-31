@@ -165,7 +165,7 @@ In RStudio, create file `analysis/report/report.Rmd`:
     ---
     title: "Palmer Penguins Bill Dimensions Analysis"
     author: "Reproducible Research Team"
-    date: "2026-12-29"
+    date: "2026-12-31"
     output:
       html_document:
         toc: true
