@@ -6,6 +6,35 @@ archived in `CHANGELOG-2.x.md`.
 
 ---
 
+## Unreleased
+
+### Changed
+
+- **L2 requires a pinned environment.** `zzc status` reported L2 for any
+  project with a `Dockerfile`, including one whose base was a movable tag.
+  L2 now needs every external `FROM` image to carry a sha256 digest, or a
+  Nix flake with a `flake.lock`. An unpinned environment is reported as
+  such and leaves the level at L1 (renv) or L0. Projects generated with
+  `--allow-unpinned` therefore report a lower level than before.
+- **The L3 stamp is bound to the files it certifies.** `zzc verify --full`
+  records a hash of the `Dockerfile`, `renv.lock`, `DESCRIPTION`,
+  `.Rprofile`, `R/` and `inst/tinytest/` beside the stamp, and `zzc status`
+  recomputes it. Editing any of them withdraws L3. Stamps written by
+  earlier versions carry no hash and read as unverified until
+  `zzc verify --full` is rerun. L3 also requires a digest-pinned base.
+  The hash detects change; it does not prevent deliberate forgery.
+
+### Fixed
+
+- `zzc verify --full` ran `make docker-build`, which reuses a local image
+  with the same configuration hash, so it could stamp L3 without
+  rebuilding anything. It now runs `make docker-rebuild`, and takes as long
+  as an uncached build.
+- `zzc status` exited without a report when the `Dockerfile` had no `FROM`
+  line.
+
+---
+
 ## 0.5.0 (2026-12-29)
 
 ### Changed

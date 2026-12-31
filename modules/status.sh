@@ -30,15 +30,92 @@ _zzc_detect_backend() {
     fi
 }
 
+# Is every external base image in the Dockerfile pinned by digest?
+# A tag can be moved to a different image, so only name@sha256:<64 hex>
+# counts. 'scratch' and references to an earlier build stage are not external.
+# An ARG in a FROM line is resolved from its default; one without a usable
+# default leaves the base unknown, which is reported as unpinned.
+# Returns 0 (pinned) or 1 (unpinned, no FROM line, or no Dockerfile).
+_zzc_dockerfile_pinned() {
+    local df="${1:-.}/Dockerfile"
+    [[ -f "$df" ]] || return 1
+    awk '
+        toupper($1) == "ARG" && !seen_from {
+            eq = index($2, "=")
+            if (eq) {
+                v = substr($2, eq + 1); gsub(/["\047]/, "", v)
+                arg[substr($2, 1, eq - 1)] = v
+            }
+        }
+        toupper($1) == "FROM" {
+            seen_from = 1
+            i = 2
+            while ($i ~ /^--/) i++
+            ref = $i
+            for (k in arg) {
+                gsub("[$][{]" k "[}]", arg[k], ref)
+                gsub("[$]" k "($|[^A-Za-z0-9_])", arg[k] "&", ref)
+                sub("[$]" k, "", ref)
+            }
+            if (!(ref in stage) && ref != "scratch") {
+                external++
+                n = split(ref, part, "@sha256:")
+                if (n != 2 || length(part[2]) != 64 || part[2] ~ /[^0-9a-f]/)
+                    bad = 1
+            }
+            if (toupper($(i + 1)) == "AS") stage[$(i + 2)] = 1
+        }
+        END { exit (external > 0 && !bad) ? 0 : 1 }
+    ' "$df"
+}
+
+# Does the Nix backend name an exact nixpkgs revision? flake.nix alone tracks
+# a branch; flake.lock records the revision and its hash. A default.nix has no
+# lock file, so it counts when it names a 40-character commit or a dated
+# rstats-on-nix snapshot, the form rix writes.
+_zzc_nix_pinned() {
+    local d="${1:-.}"
+    if [[ -f "$d/flake.nix" ]]; then
+        grep -q '"narHash"' "$d/flake.lock" 2>/dev/null
+        return
+    fi
+    grep -Eq '(^|[^0-9a-f])[0-9a-f]{40}([^0-9a-f]|$)|rstats-on-nix/nixpkgs/archive/[0-9]{4}-[0-9]{2}-[0-9]{2}' \
+        "$d/default.nix" 2>/dev/null
+}
+
+# Hash of the files an L3 verification certifies: the environment, the package
+# versions, the session configuration, the package code and the tests with
+# their recorded values. 'zzc verify --full' records it beside the stamp and
+# 'zzc status' compares it, so editing any of them withdraws L3. It detects
+# change; it is not a signature, and a determined author can recompute it.
+_zzc_verified_hash() {
+    local d="${1:-.}"
+    (
+        cd "$d" || exit 1
+        {
+            for f in Dockerfile renv.lock DESCRIPTION .Rprofile; do
+                [[ -f "$f" ]] && printf '%s\n' "$f"
+            done
+            for f in R inst/tinytest; do
+                [[ -d "$f" ]] && find "$f" -type f ! -name '.DS_Store'
+            done
+            true
+        } | LC_ALL=C sort | while IFS= read -r f; do
+            printf '%s ' "$f"
+            shasum -a 256 < "$f"
+        done | shasum -a 256 | awk '{print $1}'
+    )
+}
+
 # Compute the reproducibility level from the two capture axes.
-# Args: <backend> <docker on|off>. Echoes L0 | L1 | L2.
+# Args: <backend> <environment pinned|unpinned|off>. Echoes L0 | L1 | L2.
+# L2 needs an environment that is pinned, not merely declared: an unpinned
+# one adds nothing to the level that the package backend reaches by itself.
 # L3 (verified) is not presence-detectable and is reported separately.
 _zzc_compute_level() {
-    local backend="$1" docker="$2"
-    if [[ "$docker" == "on" ]]; then
-        echo "L2"          # environment pinned (image), regardless of backend
-    elif [[ "$backend" == "nix" ]]; then
-        echo "L2"          # Nix pins the environment without a container
+    local backend="$1" environment="$2"
+    if [[ "$environment" == "pinned" ]]; then
+        echo "L2"
     elif [[ "$backend" == "renv" ]]; then
         echo "L1"          # packages pinned, environment not
     else
@@ -108,7 +185,8 @@ _zzc_state_get() {
 _zzc_base_from_dockerfile() {
     local d="${1:-.}"
     [[ -f "$d/Dockerfile" ]] || return 0
-    grep -m1 '^FROM ' "$d/Dockerfile" 2>/dev/null | awk '{print $2}'
+    # A Dockerfile without FROM must not end a caller running under set -e.
+    grep -m1 '^FROM ' "$d/Dockerfile" 2>/dev/null | awk '{print $2}' || true
 }
 
 # Print "on" or "off" for a presence test, padded.
@@ -183,22 +261,45 @@ cmd_status() {
     [[ -d "$d/.git" ]]                 && git_on=true  || git_on=false
 
     local level base digest mode src verified
-    level=$(_zzc_compute_level "$backend" "$docker_on")
-    # zzc verify --full stamps this on a successful rebuild+test. Any later
-    # regeneration rewrites .zzcollab-state without the key, so a changed
-    # environment reverts to unverified automatically. The stamp certifies a
-    # pinned environment (L2); when that environment is gone (zzc rm docker,
-    # zzc rm nix, or a deleted Dockerfile) the stamp no longer describes the
-    # project and is not reported as L3.
-    local verified_stale=""
-    verified=$(_zzc_state_get verified "$d")
-    if [[ -n "$verified" ]]; then
-        if [[ "$level" == "L2" ]]; then
-            level="L3"
+    # With both a container and Nix present, either pinned one suffices.
+    local environment=off env_note=""
+    if [[ "$docker_on" == on ]]; then
+        if _zzc_dockerfile_pinned "$d"; then
+            environment=pinned
         else
-            verified_stale="$verified"
-            verified=""
+            environment=unpinned
+            env_note="the Dockerfile base image has no sha256 digest"
         fi
+    fi
+    if [[ "$environment" != pinned && "$backend" == nix ]]; then
+        if _zzc_nix_pinned "$d"; then
+            environment=pinned
+            env_note=""
+        else
+            environment=unpinned
+            env_note="${env_note:+$env_note; }the Nix file names no exact revision (run 'nix flake update')"
+        fi
+    fi
+    level=$(_zzc_compute_level "$backend" "$environment")
+    # zzc verify --full stamps this on a successful rebuild+test, with a hash
+    # of the files it certified. Any later regeneration rewrites
+    # .zzcollab-state without the keys, so a changed environment reverts to
+    # unverified automatically; the hash covers edits made by hand. The stamp
+    # certifies a pinned environment (L2); without one it is not L3.
+    local verified_stale="" verified_hash
+    verified=$(_zzc_state_get verified "$d")
+    verified_hash=$(_zzc_state_get verified_hash "$d")
+    if [[ -n "$verified" ]]; then
+        if [[ "$level" != "L2" ]]; then
+            verified_stale="the $verified stamp applies to a pinned environment, which is no longer present"
+        elif [[ -z "$verified_hash" ]]; then
+            verified_stale="the $verified stamp records no file hash; rerun 'zzc verify --full'"
+        elif [[ "$verified_hash" != "$(_zzc_verified_hash "$d")" ]]; then
+            verified_stale="files changed since the $verified stamp; rerun 'zzc verify --full'"
+        else
+            level="L3"
+        fi
+        [[ -n "$verified_stale" ]] && verified=""
     fi
     # Prefer the generator-written state record; fall back to grepping FROM
     # for older repos that predate .zzcollab-state.
@@ -234,6 +335,8 @@ cmd_status() {
         env_detail="${base:+   base: $base}${mode:+   install: $mode}"
     fi
     printf "  %-14s %s\n" "environment" "docker $docker_on  (capture)${env_detail}"
+    [[ -n "$env_note" ]] && \
+        printf "  %-14s %s\n" "" "UNPINNED: $env_note, so L2 is not reached"
     # Validation layer
     printf "  %-14s %s\n" "CI check"   "$(_zzc_onoff "$ci_check")  (validation)   r-package.yml"
     printf "  %-14s %s\n" "CI render"  "$ci_render_label  (validation)   render-report.yml"
@@ -247,7 +350,7 @@ cmd_status() {
     if [[ -n "$verified" ]]; then
         echo "verified: $verified  (zzc verify --full)"
     elif [[ -n "$verified_stale" ]]; then
-        echo "verified: no  (the $verified_stale stamp applies to a pinned environment, which is no longer present)"
+        echo "verified: no  ($verified_stale)"
     else
         echo "verified: no  (run 'zzc verify' for coherence, 'zzc verify --full' for L3)"
     fi

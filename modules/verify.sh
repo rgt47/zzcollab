@@ -15,12 +15,14 @@
 #     it. This is the only check that earns L3, and only when a baseline test
 #     (inst/tinytest/test-baseline*.R) exists and ran; otherwise the result is
 #     reported as L2 and any earlier stamp is removed. On success it stamps
-#     `verified=<ISO8601>` into .zzcollab-state; any later regeneration rewrites
-#     the record without that key, so a changed environment reverts to
-#     unverified automatically.
+#     `verified=<ISO8601>` and `verified_hash=<sha256>` into .zzcollab-state.
+#     Regeneration rewrites the record without those keys, and `zzc status`
+#     recomputes the hash, so a changed environment, lockfile, package source
+#     or test reverts to unverified automatically.
 #
 # Depends on lib/core.sh (log_*), modules/status.sh (_zzc_state_get,
-# _zzc_detect_backend), modules/config.sh. Sourced by zzcollab.sh.
+# _zzc_detect_backend, _zzc_dockerfile_pinned, _zzc_verified_hash),
+# modules/config.sh. Sourced by zzcollab.sh.
 ##############################################################################
 
 # Per-run result counters, reset at the top of cmd_verify.
@@ -101,15 +103,18 @@ except Exception:
     sys.exit(1)' "$lock" 2>/dev/null
 }
 
-# Update (or add) the verified=<value> line in .zzcollab-state without touching
+# Update (or add) the verified=<value> line, and the hash of the files it
+# certifies, in .zzcollab-state without touching
 # other keys. Writes through a temp file then mv, since the project directory is
 # frequently cloud-synced and an in-place edit can race the sync provider.
 _vrf_stamp_verified() {
-    local value="$1" tmp
+    local value="$1" tmp hash
     [[ -f .zzcollab-state ]] || return 1
+    hash=$(_zzc_verified_hash .) || return 1
     tmp=$(mktemp)
-    grep -v '^verified=' .zzcollab-state > "$tmp" 2>/dev/null || true
+    grep -Ev '^verified(_hash)?=' .zzcollab-state > "$tmp" 2>/dev/null || true
     echo "verified=${value}" >> "$tmp"
+    echo "verified_hash=${hash}" >> "$tmp"
     mv "$tmp" .zzcollab-state
 }
 
@@ -118,9 +123,9 @@ _vrf_stamp_verified() {
 _vrf_clear_verified() {
     local tmp
     [[ -f .zzcollab-state ]] || return 0
-    grep -q '^verified=' .zzcollab-state 2>/dev/null || return 0
+    grep -Eq '^verified(_hash)?=' .zzcollab-state 2>/dev/null || return 0
     tmp=$(mktemp)
-    grep -v '^verified=' .zzcollab-state > "$tmp" 2>/dev/null || true
+    grep -Ev '^verified(_hash)?=' .zzcollab-state > "$tmp" 2>/dev/null || true
     mv "$tmp" .zzcollab-state
 }
 
@@ -143,8 +148,8 @@ Coherence tier (default, no build):
 
 Reproduction tier (--full):
     Rebuilds the image and runs the test suite inside it. L3 (verified) is
-    stamped into .zzcollab-state only when the image rebuilds, the suite
-    passes, and at least one baseline test (inst/tinytest/test-baseline*.R,
+    stamped into .zzcollab-state only when the base image is pinned by
+    digest, the image rebuilds, the suite passes, and at least one baseline test (inst/tinytest/test-baseline*.R,
     comparing current outputs with committed recorded values) exists and
     ran. Without a baseline the result is L2 (rebuilt and tested), and any
     earlier L3 stamp is removed. Requires Docker; may take several minutes.
@@ -229,7 +234,7 @@ EOF
         # 5b. The base image is pinned by digest. A tag-only FROM (written
         # with --allow-unpinned, or by an older zzcollab when the pull
         # failed) rebuilds against whatever the tag points to later.
-        if grep -m1 '^FROM ' "$d/Dockerfile" 2>/dev/null | grep -q '@sha256:'; then
+        if _zzc_dockerfile_pinned "$d"; then
             _vrf_pass "base image pinned by digest"
         else
             _vrf_warn "base image not pinned by digest (tag-only FROM); rerun 'zzc docker' with network access to pin it"
@@ -318,7 +323,10 @@ EOF
             _vrf_fail "docker not found; cannot rebuild the environment"
         else
             echo "  rebuilding image (this may take several minutes)..."
-            if ( cd "$d" && make docker-build ) >/dev/null 2>&1; then
+            # docker-rebuild, not docker-build: the latter returns an existing
+            # image with the same configuration hash, so nothing would be
+            # rebuilt and the claim below would be false.
+            if ( cd "$d" && make docker-rebuild ) >/dev/null 2>&1; then
                 _vrf_pass "image rebuilt from the pinned definition"
                 echo "  running tests inside the image..."
                 local test_log
@@ -341,7 +349,11 @@ EOF
                         done
                         if [[ "$ran" == true ]]; then
                             _vrf_pass "baseline comparison passed (${baselines[*]})"
-                            reproduced=true
+                            if _zzc_dockerfile_pinned "$d"; then
+                                reproduced=true
+                            else
+                                _vrf_warn "base image not pinned by digest; a later rebuild may differ, so not L3"
+                            fi
                         else
                             _vrf_warn "baseline test present but did not run to completion with at least one expectation (${baselines[*]}); not L3"
                         fi
@@ -377,7 +389,8 @@ EOF
             log_success "verify: reproduced (no state record to stamp)"
         fi
     elif [[ "$tested" == true ]]; then
-        log_success "verify: rebuilt and tested (L2); no baseline comparison, so not L3"
+        log_success "verify: rebuilt and tested, but not L3 (see the warnings above)"
+        echo "  L3 needs a digest-pinned base image and a baseline comparison."
         echo "  Add inst/tinytest/test-baseline*.R comparing outputs with committed"
         echo "  recorded values (with a stated tolerance) to reach L3 (verified)."
     elif [[ "$full" == true ]]; then
